@@ -1,2 +1,96 @@
-# OpenCode_iOS_Client
-All swift
+# OpenCode iOS Client
+
+SwiftUI iOS client for connecting to an OpenCode server from iPhone or iPad.
+
+## Features
+
+- Connect to an OpenCode server with Basic Auth credentials.
+- Browse sessions, create new sessions, and continue chat conversations.
+- Stream assistant responses through Server-Sent Events.
+- Select providers, models, agents, and projects.
+- Browse project files and open a terminal connection when the server supports it.
+- Store server connection settings locally on device.
+
+## Requirements
+
+- macOS with Xcode installed.
+- iOS 17.0+ deployment target.
+- Swift 5.10.
+- [XcodeGen](https://github.com/yonaskolb/XcodeGen) for generating the Xcode project.
+
+## Quick Start
+
+Start the OpenCode server on the computer that runs your OpenCode workspace first.
+
+macOS or Linux:
+
+```sh
+OPENCODE_SERVER_PASSWORD=SET_PASSWORD opencode serve --port 4096 --hostname 0.0.0.0
+```
+
+Windows PowerShell:
+
+```powershell
+$env:OPENCODE_SERVER_PASSWORD="SET_PASSWORD"
+opencode serve --port 4096 --hostname 0.0.0.0
+```
+
+Windows Command Prompt:
+
+```bat
+set OPENCODE_SERVER_PASSWORD=SET_PASSWORD
+opencode serve --port 4096 --hostname 0.0.0.0
+```
+
+Replace `SET_PASSWORD` with your own local password. Do not commit real passwords to this repository.
+
+`opencode serve` runs the headless HTTP server used by this iOS client. The default server hostname is `127.0.0.1`, so `--hostname 0.0.0.0` is needed when connecting from another device on your local network. Make sure your firewall allows inbound traffic on port `4096`.
+
+Then generate and open the iOS project:
+
+```sh
+./setup.sh
+open OpenCode.xcodeproj
+```
+
+`setup.sh` installs XcodeGen with Homebrew if it is missing, then generates `OpenCode.xcodeproj` from `project.yml`.
+
+In the app, enter:
+
+- Server URL: `http://YOUR_COMPUTER_LAN_IP:4096`
+- Username: `opencode`
+- Password: the value you used for `OPENCODE_SERVER_PASSWORD`
+
+For local network testing, use your computer's LAN IP address instead of `localhost`, because the iOS simulator and physical devices do not resolve `localhost` to the computer running OpenCode.
+
+## Project Structure
+
+```text
+OpenCode/
+  Models/        App and API data models
+  Services/      HTTP, SSE, WebSocket, and Keychain services
+  ViewModels/    SwiftUI observable view models
+  Views/         SwiftUI screens and shared components
+  Resources/     Info.plist and launch screen storyboard
+project.yml      XcodeGen project definition
+setup.sh         Project bootstrap script
+```
+
+## Privacy and Public Repository Notes
+
+This repository intentionally excludes local Xcode state, build artifacts, signing assets, exported runtime data, and local secret/config files through `.gitignore`.
+
+Do not commit:
+
+- Apple signing certificates, provisioning profiles, or developer profiles.
+- Local `xcuserdata` or `*.xcuserstate` files.
+- Real server URLs, usernames, passwords, API tokens, or exported UserDefaults/Keychain data.
+- Environment files or local `.xcconfig` files containing secrets.
+
+The app stores server credentials on the device at runtime. Those values are not part of the source tree and should never be exported into the repository.
+
+## Development Notes
+
+- The generated `OpenCode.xcodeproj` is ignored. Regenerate it with `./setup.sh` after changing `project.yml`.
+- `OpenCode/Resources/LaunchScreen.storyboard` is required for full-screen display on modern iPhones.
+- Keep `UILaunchStoryboardName: LaunchScreen` in `project.yml` under `info.properties`; verify the built app bundle's `Info.plist` if launch screen behavior changes.
