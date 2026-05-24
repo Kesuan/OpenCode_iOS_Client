@@ -71,10 +71,16 @@ OpenCode/
   Services/      HTTP, SSE, WebSocket, and Keychain services
   ViewModels/    SwiftUI observable view models
   Views/         SwiftUI screens and shared components
-  Resources/     Info.plist and launch screen storyboard
+  Resources/     Info.plist, launch screen storyboard, and app icon assets
 project.yml      XcodeGen project definition
 setup.sh         Project bootstrap script
 ```
+
+## Asset Attribution
+
+The iOS app icon assets under `OpenCode/Resources/AppIcons/` were copied from the OpenCode project assets at `/Users/kesuan/Documents/opencode/packages/desktop/icons/{prod,dev,beta}/ios`.
+
+The upstream OpenCode repository includes an MIT license copyright notice for `opencode`. Keep the upstream license notice with redistributed copies of these assets, and re-check the upstream repository license before publishing if the source asset licensing changes.
 
 ## Privacy and Public Repository Notes
 

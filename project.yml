@@ -13,13 +13,15 @@ targets:
     platform: iOS
     sources:
       - path: OpenCode
-      - path: OpenCode/Resources
+        excludes:
+          - Resources/AppIcons
     info:
       path: OpenCode/Resources/Info.plist
       properties:
         UILaunchStoryboardName: LaunchScreen
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: ai.opencode.ios
+      ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
       INFOPLIST_FILE: OpenCode/Resources/Info.plist
       INFOPLIST_KEY_UILaunchStoryboardName: LaunchScreen
       DEVELOPMENT_TEAM: ""
