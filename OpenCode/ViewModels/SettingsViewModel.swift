@@ -3,17 +3,17 @@ import SwiftUI
 @Observable
 final class SettingsViewModel {
     var servers: [ServerConnection] = []
-    var isEditing = false
-    var editingServer: ServerConnection?
-    var showAddSheet = false
 
     var baseURL = ""
     var username = "opencode"
     var password = ""
     var connectionError: String?
+    var addServerError: String?
     var isConnecting = false
 
     var models: [ModelInfo] = []
+    var isLoadingModels = false
+    var didLoadModels = false
     var enabledModels: EnabledModels
 
     private let appState: AppState
@@ -42,18 +42,42 @@ final class SettingsViewModel {
             servers = appState.servers
             await loadModels()
         } else {
-            connectionError = "Connection failed"
+            connectionError = "Could not connect to \(server.displayName)."
         }
         isConnecting = false
         return ok
     }
 
-    func addCurrent() {
-        let server = ServerConnection(baseURL: baseURL, username: username, password: password, lastUsed: Date())
+    var canAddServer: Bool {
+        !baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    func prepareAddServerForm() {
+        baseURL = ""
+        username = "opencode"
+        password = ""
+        addServerError = nil
+    }
+
+    func addCurrent() -> Bool {
+        guard canAddServer else {
+            addServerError = "Enter a server URL."
+            return false
+        }
+
+        let server = ServerConnection(
+            baseURL: baseURL.trimmingCharacters(in: .whitespacesAndNewlines),
+            username: username.trimmingCharacters(in: .whitespacesAndNewlines),
+            password: password,
+            lastUsed: Date()
+        )
         appState.addServer(server)
         servers = appState.servers
         baseURL = ""
+        username = "opencode"
         password = ""
+        addServerError = nil
+        return true
     }
 
     func disconnect() {
@@ -62,6 +86,13 @@ final class SettingsViewModel {
 
     @MainActor
     func loadModels() async {
+        guard !isLoadingModels else { return }
+        isLoadingModels = true
+        defer {
+            isLoadingModels = false
+            didLoadModels = true
+        }
+
         do {
             models = try await api.listModels()
         } catch {

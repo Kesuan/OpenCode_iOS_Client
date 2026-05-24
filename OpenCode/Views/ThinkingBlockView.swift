@@ -20,6 +20,10 @@ struct ThinkingBlockView: View {
                         .foregroundStyle(.tertiary)
                 }
                 .foregroundStyle(.secondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color(.secondarySystemBackground))
+                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
             }
             .buttonStyle(.plain)
 
@@ -29,27 +33,10 @@ struct ThinkingBlockView: View {
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
                     .padding(8)
-                    .background(Color.gray.opacity(0.15))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .background(Color(.secondarySystemBackground))
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
         }
         .padding(.horizontal, 4)
-    }
-}
-
-extension View {
-    func thinkingStyle() -> some View {
-        environment(\.thinkingExpanded, false)
-    }
-}
-
-private struct ThinkingExpandedKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
-extension EnvironmentValues {
-    var thinkingExpanded: Bool {
-        get { self[ThinkingExpandedKey.self] }
-        set { self[ThinkingExpandedKey.self] = newValue }
     }
 }

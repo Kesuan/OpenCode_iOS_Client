@@ -3,10 +3,11 @@ import SwiftUI
 struct MessageBubbleView: View {
     let message: ChatMessage
     @State private var expandedToolOutput = Set<String>()
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            if message.role == .user { Spacer(minLength: 0) }
+            if message.role == .user { Spacer(minLength: 48) }
 
             VStack(alignment: message.role == .user ? .trailing : .leading, spacing: 4) {
                 if let images = message.images, !images.isEmpty {
@@ -14,13 +15,7 @@ struct MessageBubbleView: View {
                 }
 
                 if !message.text.isEmpty {
-                    Text(message.text)
-                        .textSelection(.enabled)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .background(message.role == .user ? Color.accentColor : Color.gray.opacity(0.2))
-                        .foregroundStyle(message.role == .user ? .white : .primary)
-                        .clipShape(RoundedRectangle(cornerRadius: 18))
+                    messageText
                 }
 
                 if let reasoning = message.reasoning, !reasoning.isEmpty {
@@ -33,10 +28,30 @@ struct MessageBubbleView: View {
 
                 metaLine
             }
+            .frame(maxWidth: maxMessageWidth, alignment: message.role == .user ? .trailing : .leading)
 
-            if message.role == .assistant { Spacer(minLength: 0) }
+            if message.role == .assistant { Spacer(minLength: 48) }
         }
+        .padding(.horizontal, 12)
         .padding(.vertical, 4)
+    }
+
+    @ViewBuilder
+    private var messageText: some View {
+        if message.role == .user {
+            Text(message.text)
+                .textSelection(.enabled)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(Color.accentColor)
+                .foregroundStyle(.white)
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        } else {
+            Text(message.text)
+                .textSelection(.enabled)
+                .padding(.vertical, 4)
+                .foregroundStyle(.primary)
+        }
     }
 
     @ViewBuilder
@@ -48,14 +63,14 @@ struct MessageBubbleView: View {
                     case .success(let image):
                         image.resizable().scaledToFill()
                             .frame(height: 120)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     case .failure:
                         Image(systemName: "photo.badge.exclamationmark")
                             .foregroundStyle(.secondary)
                             .frame(height: 120)
                     case .empty:
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(Color.gray.opacity(0.15))
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(Color(.secondarySystemFill))
                             .frame(height: 120)
                             .overlay(ProgressView().scaleEffect(0.5))
                     @unknown default:
@@ -70,24 +85,12 @@ struct MessageBubbleView: View {
     private var toolCallsView: some View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(message.toolCalls) { call in
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 4) {
-                        switch call.status {
-                        case .pending:
-                            ProgressView().scaleEffect(0.5)
-                            Text(call.name).font(.caption).foregroundStyle(.secondary)
-                        case .running(let title):
-                            ProgressView().scaleEffect(0.5)
-                            Text(title ?? call.name).font(.caption).foregroundStyle(.secondary)
-                        case .completed(_, let title):
-                            Image(systemName: "checkmark.circle.fill").font(.caption).foregroundStyle(.green)
-                            Text(title).font(.caption).fontWeight(.medium).foregroundStyle(.secondary)
-                        case .failed(let error):
-                            Image(systemName: "xmark.circle.fill").font(.caption).foregroundStyle(.red)
-                            Text(error).font(.caption).foregroundStyle(.red)
-                        }
-                        Spacer()
-                    }
+                VStack(alignment: .leading, spacing: 6) {
+                    ToolCallRow(name: call.name, status: call.status)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(Color(.secondarySystemBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
 
                     if let output = call.output, !output.isEmpty {
                         let isExpanded = expandedToolOutput.contains(call.id)
@@ -109,13 +112,13 @@ struct MessageBubbleView: View {
 
                         if isExpanded {
                             Text(output)
-                                .font(.caption)
+                                .font(.system(.caption, design: .monospaced))
                                 .foregroundStyle(.secondary)
                                 .textSelection(.enabled)
                                 .padding(8)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(Color.gray.opacity(0.15))
-                                .clipShape(RoundedRectangle(cornerRadius: 6))
+                                .background(Color(.secondarySystemBackground))
+                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                         }
                     }
                 }
@@ -133,5 +136,9 @@ struct MessageBubbleView: View {
             }
         }
         .padding(.horizontal, 4)
+    }
+
+    private var maxMessageWidth: CGFloat? {
+        horizontalSizeClass == .regular ? 720 : nil
     }
 }

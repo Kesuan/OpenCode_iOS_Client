@@ -5,61 +5,77 @@ struct TerminalView: View {
     @FocusState private var inputFocused: Bool
 
     var body: some View {
-        VStack(spacing: 0) {
-            if vm.isLoading {
-                Spacer()
-                ProgressView("Starting terminal...")
-                Spacer()
-            } else if let error = vm.error {
-                Spacer()
-                VStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle")
-                        .font(.largeTitle)
-                        .foregroundStyle(.orange)
-                    Text(error).font(.caption).foregroundStyle(.secondary)
-                    Button("Retry") { Task { await vm.connect() } }
-                        .buttonStyle(.bordered)
-                }
-                Spacer()
-            } else {
-                scrollView
-                inputBar
-            }
-        }
+        content
         .navigationTitle("Terminal")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if vm.isConnected {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Disconnect") { vm.disconnect() }
-                        .font(.caption)
+                    Button(role: .destructive) {
+                        vm.disconnect()
+                    } label: {
+                        Label("Disconnect", systemImage: "power")
+                    }
                         .tint(.red)
                 }
             }
         }
-        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if showsInputBar {
+                inputBar
+            }
+        }
         .task { await vm.connect() }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if vm.isLoading {
+            VStack {
+                Spacer()
+                ProgressView("Starting terminal...")
+                Spacer()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(.systemBackground))
+        } else if let error = vm.error {
+            VStack {
+                Spacer()
+                InlineErrorView(message: error) {
+                    Task { await vm.connect() }
+                }
+                .padding()
+                Spacer()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(.systemBackground))
+        } else {
+            scrollView
+        }
     }
 
     private var scrollView: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
-                    ForEach(Array(vm.output.enumerated()), id: \.offset) { _, line in
+                LazyVStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(vm.output.enumerated()), id: \.offset) { index, line in
                         Text(line)
                             .font(.system(.caption, design: .monospaced))
                             .foregroundStyle(.primary)
                             .textSelection(.enabled)
-                            .id(line.hashValue)
+                            .id(index)
                     }
                 }
-                .padding(8)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .background(Color.gray.opacity(0.15))
-            .onChange(of: vm.output.count) { _, _ in
-                if let last = vm.output.last {
-                    withAnimation { proxy.scrollTo(last.hashValue, anchor: .bottom) }
+            .scrollDismissesKeyboard(.interactively)
+            .background(Color(.systemBackground))
+            .onChange(of: vm.output) { _, output in
+                guard !output.isEmpty else { return }
+                withAnimation(.easeOut(duration: 0.15)) {
+                    proxy.scrollTo(output.count - 1, anchor: .bottom)
                 }
             }
             .onTapGesture { inputFocused = false }
@@ -74,23 +90,42 @@ struct TerminalView: View {
                     .textFieldStyle(.plain)
                     .focused($inputFocused)
                     .font(.system(.body, design: .monospaced))
+                    .submitLabel(.send)
+                    .onSubmit {
+                        if canSendCommand {
+                            vm.sendCommand()
+                        }
+                    }
+                    .disabled(!vm.isConnected)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(Color.gray.opacity(0.15))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .background(Color(.secondarySystemBackground))
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
 
-                Button("Send") {
+                Button {
                     vm.sendCommand()
+                } label: {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.system(size: 28))
                 }
-                .font(.caption)
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .disabled(vm.inputText.trimmingCharacters(in: .whitespaces).isEmpty)
+                .buttonStyle(.plain)
+                .foregroundStyle(canSendCommand ? Color.accentColor : Color.secondary)
+                .frame(width: 36, height: 36)
+                .disabled(!canSendCommand)
+                .accessibilityLabel("Send Command")
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
         }
-        .background(.ultraThinMaterial)
+        .background(.bar)
+    }
+
+    private var showsInputBar: Bool {
+        !vm.isLoading && vm.error == nil
+    }
+
+    private var canSendCommand: Bool {
+        vm.isConnected && !vm.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 }
 

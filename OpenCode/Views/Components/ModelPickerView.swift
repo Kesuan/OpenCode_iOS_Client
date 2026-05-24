@@ -15,6 +15,8 @@ struct ModelPickerView: View {
         } label: {
             labelContent
         }
+        .controlSize(.small)
+        .opencodeAccessoryControlStyle()
     }
 
     @ViewBuilder
@@ -47,25 +49,11 @@ struct ModelPickerView: View {
 
     @ViewBuilder
     private var labelContent: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "cpu")
-                .font(.caption)
-            Text(currentModelName)
-                .font(.caption)
-                .fontWeight(.medium)
-            if hasVariants {
-                Text("/")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text(currentVariantName)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(Color.gray.opacity(0.15))
-        .clipShape(RoundedRectangle(cornerRadius: 6))
+        AccessoryPickerLabel(
+            title: currentModelName,
+            subtitle: hasVariants ? currentVariantName : nil,
+            systemImage: "cpu"
+        )
     }
 }
 
@@ -85,16 +73,12 @@ struct VariantPickerView: View {
                 }
             }
         } label: {
-            HStack(spacing: 2) {
-                Image(systemName: "brain")
-                    .font(.caption)
-                Text(currentVariant)
-                    .font(.caption)
-            }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 3)
-            .background(Color.gray.opacity(0.15))
-            .clipShape(RoundedRectangle(cornerRadius: 4))
+            AccessoryPickerLabel(
+                title: currentVariant,
+                systemImage: "brain"
+            )
         }
+        .controlSize(.small)
+        .opencodeAccessoryControlStyle()
     }
 }

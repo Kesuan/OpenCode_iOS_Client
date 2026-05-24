@@ -6,6 +6,7 @@ final class AppState {
     var isConnected = false
     var selectedSessionID: String?
     var selectedSessionTitle: String?
+    var newSessionRequest = 0
 
     init() {
         loadServers()
@@ -43,6 +44,10 @@ final class AppState {
         APIClient.shared.disconnect()
         isConnected = false
         selectedSessionID = nil
+    }
+
+    func requestNewSession() {
+        newSessionRequest += 1
     }
 
     func connectPrevious() async {

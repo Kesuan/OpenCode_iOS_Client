@@ -2,6 +2,7 @@ import SwiftUI
 
 struct StreamingMessageView: View {
     let streaming: StreamingAssistantMessage
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -13,11 +14,8 @@ struct StreamingMessageView: View {
                 if !streaming.text.isEmpty {
                     Text(streaming.text)
                         .textSelection(.enabled)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .background(Color.gray.opacity(0.2))
+                        .padding(.vertical, 4)
                         .foregroundStyle(.primary)
-                        .clipShape(RoundedRectangle(cornerRadius: 18))
                 }
 
                 if !streaming.displayToolCalls.isEmpty {
@@ -35,9 +33,11 @@ struct StreamingMessageView: View {
                     .padding(.horizontal, 4)
                 }
             }
+            .frame(maxWidth: maxMessageWidth, alignment: .leading)
 
-            Spacer(minLength: 60)
+            Spacer(minLength: 48)
         }
+        .padding(.horizontal, 12)
         .padding(.vertical, 4)
     }
 
@@ -45,39 +45,17 @@ struct StreamingMessageView: View {
     private var toolCallsView: some View {
         VStack(alignment: .leading, spacing: 2) {
             ForEach(streaming.displayToolCalls) { call in
-                HStack(spacing: 4) {
-                    switch call.status {
-                    case .running:
-                        Image(systemName: "arrow.triangle.swap")
-                            .font(.caption)
-                            .foregroundStyle(.blue)
-                        Text(call.name)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    case .completed(_, let title):
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.caption)
-                            .foregroundStyle(.green)
-                        Text(title)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    case .failed:
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.caption)
-                            .foregroundStyle(.red)
-                        Text(call.name)
-                            .font(.caption)
-                            .foregroundStyle(.red)
-                    case .pending:
-                        ProgressView()
-                            .scaleEffect(0.5)
-                        Text(call.name)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
+                ToolCallRow(name: call.name, status: call.status)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(Color(.secondarySystemBackground))
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
             }
         }
         .padding(.horizontal, 4)
+    }
+
+    private var maxMessageWidth: CGFloat? {
+        horizontalSizeClass == .regular ? 720 : nil
     }
 }

@@ -10,21 +10,28 @@ struct ServerConnectionView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 24) {
+        Form {
+            Section {
                 header
+            }
+
+            Section("Server") {
                 formFields
-                statusSection
+            }
+
+            if showsStatus {
+                Section("Status") {
+                    statusSection
+                }
+            }
+
+            Section {
                 connectButton
             }
-            .frame(maxWidth: .infinity, alignment: .top)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 32)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.systemGroupedBackground))
         .navigationTitle("Connect to Server")
         .navigationBarTitleDisplayMode(.inline)
+        .scrollDismissesKeyboard(.interactively)
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -34,117 +41,102 @@ struct ServerConnectionView: View {
     }
 
     private var header: some View {
-        VStack(spacing: 8) {
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("OpenCode")
+                    .font(.headline)
+                Text("Connect to your OpenCode server")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        } icon: {
             Image(systemName: "network")
-                .font(.system(size: 48))
+                .font(.title3)
                 .foregroundStyle(.tint)
-            Text("OpenCode")
-                .font(.title.bold())
-            Text("Connect to your OpenCode server")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .frame(width: 28, height: 28)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 16)
     }
 
+    @ViewBuilder
     private var formFields: some View {
-        VStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Server URL").font(.caption).foregroundStyle(.secondary)
-                TextField("http://192.0.2.10:4096", text: $vm.baseURL)
-                    .textContentType(.URL)
-                    .keyboardType(.URL)
-                    .autocapitalization(.none)
-                    .autocorrectionDisabled()
-                    .focused($focusedField, equals: .url)
-                    .textFieldStyle(.roundedBorder)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        TextField("Server URL", text: $vm.baseURL)
+            .textContentType(.URL)
+            .keyboardType(.URL)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .focused($focusedField, equals: .url)
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Username").font(.caption).foregroundStyle(.secondary)
-                TextField("opencode", text: $vm.username)
-                    .textContentType(.username)
-                    .autocapitalization(.none)
-                    .autocorrectionDisabled()
-                    .focused($focusedField, equals: .username)
-                    .textFieldStyle(.roundedBorder)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        TextField("Username", text: $vm.username)
+            .textContentType(.username)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .focused($focusedField, equals: .username)
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Password").font(.caption).foregroundStyle(.secondary)
-                SecureField("Server password", text: $vm.password)
-                    .textContentType(.password)
-                    .focused($focusedField, equals: .password)
-                    .textFieldStyle(.roundedBorder)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        SecureField("Password", text: $vm.password)
+            .textContentType(.password)
+            .focused($focusedField, equals: .password)
     }
 
+    @ViewBuilder
     private var statusSection: some View {
-        Group {
-            switch vm.state {
-            case .disconnected:
-                EmptyView()
-            case .connecting:
-                HStack(spacing: 8) {
-                    ProgressView()
-                    Text("Connecting...")
-                        .foregroundStyle(.secondary)
-                }
-            case .connected:
-                Label("Connected", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
-            case .failed(let message):
-                VStack(spacing: 4) {
-                    Label("Connection Failed", systemImage: "xmark.circle.fill")
-                        .foregroundStyle(.red)
-                    Text(message)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
+        switch vm.state {
+        case .disconnected:
+            EmptyView()
+        case .connecting:
+            HStack(spacing: 8) {
+                ProgressView()
+                Text("Connecting...")
+                    .foregroundStyle(.secondary)
+            }
+        case .connected:
+            Label("Connected", systemImage: "checkmark.circle.fill")
+                .foregroundStyle(.green)
+        case .failed(let message):
+            InlineErrorView(message: message, retryTitle: "Try Again") {
+                focusedField = nil
+                Task { await connect() }
             }
         }
-        .frame(maxWidth: .infinity)
-        .padding()
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
     private var connectButton: some View {
         Button {
             focusedField = nil
-            Task {
-                await vm.connect()
-                if vm.state == .connected {
-                    let server = ServerConnection(
-                        baseURL: vm.baseURL,
-                        username: vm.username,
-                        password: vm.password,
-                        lastUsed: Date()
-                    )
-                    appState.addServer(server)
-                    appState.isConnected = true
-                }
-            }
+            Task { await connect() }
         } label: {
-            if vm.state == .connecting {
-                ProgressView()
-                    .tint(.white)
-                    .frame(maxWidth: .infinity)
-            } else {
-                Text("Connect")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
+            HStack {
+                Spacer()
+                if vm.state == .connecting {
+                    ProgressView()
+                    Text("Connecting...")
+                } else {
+                    Label("Connect", systemImage: "network")
+                        .font(.headline)
+                }
+                Spacer()
             }
         }
         .disabled(!vm.canConnect || vm.state == .connecting)
-        .buttonStyle(.borderedProminent)
+        .opencodeProminentActionStyle()
         .controlSize(.large)
+    }
+
+    private var showsStatus: Bool {
+        vm.state != .disconnected
+    }
+
+    @MainActor
+    private func connect() async {
+        await vm.connect()
+        if vm.state == .connected {
+            let server = ServerConnection(
+                baseURL: vm.baseURL,
+                username: vm.username,
+                password: vm.password,
+                lastUsed: Date()
+            )
+            appState.addServer(server)
+            appState.isConnected = true
+        }
     }
 }

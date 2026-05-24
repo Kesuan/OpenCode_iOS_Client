@@ -7,7 +7,6 @@ struct ChatView: View {
     @FocusState private var inputFocused: Bool
     @State private var selectedPhotos: [PhotosPickerItem] = []
     @State private var attachedImages: [AttachedImage] = []
-    @State private var showPhotoPicker = false
 
     init(sessionID: String, title: String) {
         _vm = State(initialValue: ChatViewModel(sessionID: sessionID, title: title))
@@ -17,6 +16,8 @@ struct ChatView: View {
         VStack(spacing: 0) {
             connectionBanner
             scrollView
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             inputBar
         }
         .navigationTitle(vm.title)
@@ -43,49 +44,14 @@ struct ChatView: View {
                     )
                 }
 
-                if vm.isStreaming {
-                    Button("Stop") {
-                        Task { await vm.cancelStreaming() }
-                    }
-                    .tint(.red)
-                    .font(.caption)
-                }
             }
         }
-        .ignoresSafeArea(.keyboard, edges: .bottom)
         .task { await vm.connect() }
     }
 
     @ViewBuilder
     private var connectionBanner: some View {
-        switch vm.connectionStatus {
-        case .connected:
-            EmptyView()
-        case .connecting:
-            HStack(spacing: 6) {
-                ProgressView().scaleEffect(0.6)
-                Text("Connecting...").font(.caption).foregroundStyle(.secondary)
-                Spacer()
-            }
-            .padding(.horizontal, 12).padding(.vertical, 4)
-            .background(Color.gray.opacity(0.15))
-        case .reconnecting(let attempt):
-            HStack(spacing: 6) {
-                ProgressView().scaleEffect(0.6)
-                Text("Reconnecting (\(attempt))...").font(.caption).foregroundStyle(.orange)
-                Spacer()
-            }
-            .padding(.horizontal, 12).padding(.vertical, 4)
-            .background(Color.orange.opacity(0.1))
-        case .disconnected:
-            HStack(spacing: 6) {
-                Image(systemName: "wifi.slash").font(.caption).foregroundStyle(.red)
-                Text("Disconnected").font(.caption).foregroundStyle(.red)
-                Spacer()
-            }
-            .padding(.horizontal, 12).padding(.vertical, 4)
-            .background(Color.red.opacity(0.08))
-        }
+        ConnectionStatusStrip(status: vm.connectionStatus)
     }
 
     private var scrollView: some View {
@@ -117,22 +83,10 @@ struct ChatView: View {
                     }
 
                     if let error = vm.error {
-                        HStack(spacing: 8) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundStyle(.orange)
-                            Text(error)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            Button("Retry") {
-                                vm.error = nil
-                                Task { await vm.loadMessages() }
-                            }
-                            .font(.caption)
+                        InlineErrorView(message: error) {
+                            vm.error = nil
+                            Task { await vm.loadMessages() }
                         }
-                        .padding(10)
-                        .background(Color.orange.opacity(0.08))
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                     }
@@ -151,6 +105,7 @@ struct ChatView: View {
             .refreshable {
                 await vm.loadMessages()
             }
+            .scrollDismissesKeyboard(.interactively)
             .onChange(of: vm.messages.count) { _, _ in
                 scrollToLast(proxy)
             }
@@ -172,31 +127,28 @@ struct ChatView: View {
             if !attachedImages.isEmpty {
                 imageAttachmentStrip
             }
-            Divider()
+
             HStack(alignment: .bottom, spacing: 8) {
                 photoButton
+
                 TextField("Message", text: $inputText, axis: .vertical)
                     .textFieldStyle(.plain)
                     .focused($inputFocused)
                     .lineLimit(1...6)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(Color.gray.opacity(0.15))
-                    .clipShape(RoundedRectangle(cornerRadius: 20))
+                    .background(Color(.secondarySystemBackground))
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
 
-                Button {
-                    send()
-                } label: {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(.system(size: 28))
-                        .foregroundStyle((inputText.trimmingCharacters(in: .whitespaces).isEmpty && attachedImages.isEmpty) ? .gray : .accentColor)
-                }
-                .disabled((inputText.trimmingCharacters(in: .whitespaces).isEmpty && attachedImages.isEmpty) || vm.isStreaming)
+                composerActionButton
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
         }
-        .background(.ultraThinMaterial)
+        .background(.bar)
+        .overlay(alignment: .top) {
+            Divider()
+        }
     }
 
     private var photoButton: some View {
@@ -204,10 +156,30 @@ struct ChatView: View {
             Image(systemName: "photo.on.rectangle")
                 .font(.system(size: 20))
                 .foregroundStyle(.secondary)
+                .frame(width: 32, height: 32)
+                .contentShape(Circle())
         }
         .onChange(of: selectedPhotos) { _, items in
             Task { await loadPhotos(items) }
         }
+    }
+
+    private var composerActionButton: some View {
+        Button {
+            if vm.isStreaming {
+                Task { await vm.cancelStreaming() }
+            } else {
+                send()
+            }
+        } label: {
+            Image(systemName: vm.isStreaming ? "stop.circle.fill" : "arrow.up.circle.fill")
+                .font(.system(size: 30))
+                .foregroundStyle(vm.isStreaming ? .red : (canSend ? .accentColor : .gray))
+                .frame(width: 32, height: 32)
+                .contentShape(Circle())
+        }
+        .disabled(!vm.isStreaming && !canSend)
+        .accessibilityLabel(vm.isStreaming ? "Stop" : "Send")
     }
 
     private var imageAttachmentStrip: some View {
@@ -219,7 +191,7 @@ struct ChatView: View {
                             .resizable()
                             .scaledToFill()
                             .frame(width: 60, height: 60)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
 
                         Button {
                             attachedImages.removeAll { $0.id == img.id }
@@ -236,7 +208,7 @@ struct ChatView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
         }
-        .background(Color(.systemGray6))
+        .background(.bar)
     }
 
     private func loadPhotos(_ items: [PhotosPickerItem]) async {
@@ -255,6 +227,10 @@ struct ChatView: View {
         inputText = ""
         attachedImages = []
         Task { await vm.sendMessage(text, images: images) }
+    }
+
+    private var canSend: Bool {
+        !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachedImages.isEmpty
     }
 }
 

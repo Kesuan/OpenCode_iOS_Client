@@ -15,13 +15,12 @@ struct SimpleAgentPicker: View {
                 }
             }
         } label: {
-            Text(currentName)
-                .font(.caption)
-                .fontWeight(.medium)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(Color.gray.opacity(0.15))
-                .clipShape(RoundedRectangle(cornerRadius: 6))
+            AccessoryPickerLabel(
+                title: currentName,
+                systemImage: "terminal"
+            )
         }
+        .controlSize(.small)
+        .opencodeAccessoryControlStyle()
     }
 }

@@ -4,24 +4,19 @@ struct FileBrowserView: View {
     @State private var vm = FileBrowserViewModel()
 
     var body: some View {
-        VStack(spacing: 0) {
-            breadcrumbsBar
-            fileList
-        }
+        fileList
         .navigationTitle("Files")
         .navigationBarTitleDisplayMode(.inline)
         .task { await vm.loadFiles() }
-        .refreshable { await vm.loadFiles(path: vm.currentPath) }
     }
 
     private var breadcrumbsBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 2) {
+            HStack(spacing: 4) {
                 Button("~") {
                     Task { await vm.loadFiles() }
                 }
-                .font(.caption)
-                .buttonStyle(.plain)
+                .font(.caption.weight(.semibold))
 
                 ForEach(Array(vm.breadcrumbs.enumerated()), id: \.offset) { index, crumb in
                     Image(systemName: "chevron.right")
@@ -31,49 +26,142 @@ struct FileBrowserView: View {
                         Task { await vm.navigateToBreadcrumb(index: index) }
                     }
                     .font(.caption)
-                    .buttonStyle(.plain)
+                    .lineLimit(1)
                 }
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 16)
             .padding(.vertical, 8)
         }
-        .background(Color.gray.opacity(0.15))
+        .buttonStyle(.borderless)
+        .background(.bar)
     }
 
     private var fileList: some View {
-        Group {
+        List {
+            breadcrumbsBar
+                .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color(.systemBackground))
+
             if vm.isLoading && vm.files.isEmpty {
-                VStack { Spacer(); ProgressView(); Spacer() }
+                ProgressView("Loading files...")
+                    .frame(maxWidth: .infinity, minHeight: 240)
+                    .listRowSeparator(.hidden)
             } else if let error = vm.error {
-                VStack { Spacer(); Text(error).font(.caption).foregroundStyle(.red); Spacer() }
+                InlineErrorView(message: error) {
+                    Task { await vm.loadFiles(path: vm.currentPath) }
+                }
+                .frame(maxWidth: .infinity, minHeight: 240)
+                .listRowSeparator(.hidden)
             } else if vm.files.isEmpty {
-                VStack { Spacer(); Text("Empty directory").foregroundStyle(.secondary); Spacer() }
+                ContentUnavailableView("Empty Directory", systemImage: "folder")
+                    .frame(maxWidth: .infinity, minHeight: 240)
+                    .listRowSeparator(.hidden)
             } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        if !vm.currentPath.isEmpty {
-                            Button { Task { await vm.navigateUp() } } label: {
-                                HStack { Image(systemName: "arrow.up").font(.caption); Text("..") }
-                                    .padding(12)
-                            }
-                            Divider()
+                if !vm.currentPath.isEmpty {
+                    Button {
+                        Task { await vm.navigateUp() }
+                    } label: {
+                        parentDirectoryRow
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                ForEach(vm.files) { file in
+                    if file.isDirectory {
+                        Button {
+                            Task { await vm.navigateTo(file) }
+                        } label: {
+                            fileRow(for: file)
                         }
-                        ForEach(vm.files) { file in
-                            Button { Task { await vm.navigateTo(file) } } label: {
-                                HStack(spacing: 8) {
-                                    Image(systemName: file.isDirectory ? "folder" : "doc")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                    Text(file.name).font(.body).lineLimit(1)
-                                    Spacer()
-                                    if file.ignored == true { Text("ignored").font(.caption2).foregroundStyle(.tertiary) }
-                                    Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
-                                }.padding(12)
-                            }.disabled(!file.isDirectory)
-                            Divider()
-                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        fileRow(for: file)
                     }
                 }
             }
+        }
+        .listStyle(.plain)
+        .refreshable { await vm.loadFiles(path: vm.currentPath) }
+    }
+
+    private var parentDirectoryRow: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "arrow.up.circle")
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .frame(width: 24, height: 24)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Parent Directory")
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                Text("..")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 8)
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+    }
+
+    private func fileRow(for file: FileNode) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: iconName(for: file))
+                .font(.body)
+                .foregroundColor(file.isDirectory ? .accentColor : .secondary)
+                .frame(width: 24, height: 24)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(file.name)
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+
+                if file.ignored == true {
+                    Text("ignored")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Spacer(minLength: 8)
+
+            if file.isDirectory {
+                Image(systemName: "chevron.right")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+    }
+
+    private func iconName(for file: FileNode) -> String {
+        guard !file.isDirectory else { return "folder" }
+
+        switch URL(fileURLWithPath: file.name).pathExtension.lowercased() {
+        case "swift":
+            return "swift"
+        case "json":
+            return "curlybraces"
+        case "md", "markdown", "txt", "log":
+            return "doc.text"
+        case "png", "jpg", "jpeg", "heic", "gif", "webp", "svg":
+            return "photo"
+        case "mp4", "mov", "m4v":
+            return "film"
+        case "zip", "gz", "tgz":
+            return "archivebox"
+        case "sh", "bash", "zsh", "fish":
+            return "terminal"
+        case "yml", "yaml", "toml", "plist", "xcconfig":
+            return "slider.horizontal.3"
+        default:
+            return "doc"
         }
     }
 }

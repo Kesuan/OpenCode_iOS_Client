@@ -9,6 +9,7 @@ final class SessionListViewModel {
     var isLoading = false
     var error: String?
     var showNewSession = false
+    var searchText = ""
 
     private let api: APIClient
 
@@ -22,8 +23,22 @@ final class SessionListViewModel {
     }
 
     var filteredSessions: [Session] {
-        sessions.filter { session in
+        let visibleSessions = sessions.filter { session in
             session.parentID == nil && session.time?.archived == nil
+        }
+
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !query.isEmpty else { return visibleSessions }
+
+        return visibleSessions.filter { session in
+            [
+                session.displayTitle,
+                session.agent ?? "",
+                session.formattedDate,
+                session.directory ?? "",
+                session.version ?? ""
+            ]
+            .contains { $0.lowercased().contains(query) }
         }
     }
 
@@ -66,16 +81,19 @@ final class SessionListViewModel {
     }
 
     @MainActor
-    func createSession(title: String? = nil, agent: String? = nil) async {
+    func createSession(title: String? = nil, agent: String? = nil) async -> Session? {
         isLoading = true
         error = nil
         do {
             let session = try await api.createSession(title: title, agent: agent)
             sessions.insert(session, at: 0)
+            isLoading = false
+            return session
         } catch {
             self.error = error.localizedDescription
+            isLoading = false
+            return nil
         }
-        isLoading = false
     }
 
     @MainActor

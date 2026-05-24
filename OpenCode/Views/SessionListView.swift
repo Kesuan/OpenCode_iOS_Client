@@ -10,19 +10,9 @@ struct SessionListView: View {
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
     var body: some View {
-        VStack(spacing: 0) {
-            if !vm.projects.isEmpty {
-                ProjectTabBar(
-                    projects: vm.projects,
-                    selectedID: vm.selectedProjectID,
-                    onSelect: { vm.selectedProjectID = $0 }
-                )
-                Divider()
-            }
-
-            sessionList
-        }
+        sessionList
         .navigationTitle("Sessions")
+        .searchable(text: $vm.searchText, prompt: "Search Sessions")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -47,10 +37,26 @@ struct SessionListView: View {
         .onChange(of: vm.selectedProjectID) { _, _ in
             Task { await vm.loadSessions() }
         }
+        .onChange(of: appState.newSessionRequest) { _, _ in
+            showNewSession = true
+        }
     }
 
     private var sessionList: some View {
         List {
+            if !vm.projects.isEmpty {
+                Section {
+                    ProjectPickerBar(
+                        projects: vm.projects,
+                        selectedID: vm.selectedProjectID,
+                        onSelect: { vm.selectedProjectID = $0 }
+                    )
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color(.systemBackground))
+                }
+            }
+
             if vm.isLoading && vm.sessions.isEmpty {
                 Section {
                     HStack {
@@ -64,28 +70,21 @@ struct SessionListView: View {
 
             if let error = vm.error {
                 Section {
-                    HStack {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
-                        Text(error)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                    InlineErrorView(message: error) {
+                        vm.error = nil
+                        Task { await vm.loadSessions() }
                     }
+                    .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
                 }
             }
 
             if vm.filteredSessions.isEmpty && !vm.isLoading {
                 Section {
-                    VStack(spacing: 12) {
-                        Image(systemName: "message")
-                            .font(.system(size: 36))
-                            .foregroundStyle(.secondary)
-                        Text("No sessions")
-                            .font(.headline)
-                        Text(vm.projects.isEmpty ? "Connect to a server" : "Tap + to create a session")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
+                    ContentUnavailableView(
+                        "No Sessions",
+                        systemImage: "message",
+                        description: Text(emptyDescription)
+                    )
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 32)
                 }
@@ -103,7 +102,7 @@ struct SessionListView: View {
                         .buttonStyle(.plain)
                         .listRowBackground(
                             appState.selectedSessionID == session.id
-                                ? Color.accentColor.opacity(0.12) : nil
+                                ? Color(.secondarySystemBackground) : nil
                         )
                         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                             Button(role: .destructive) {
@@ -141,14 +140,25 @@ struct SessionListView: View {
 
                 agentSection
 
+                if let error = vm.error {
+                    Section {
+                        InlineErrorView(message: error)
+                    }
+                }
+
                 Section {
                     Button("Create") {
                         let title = newSessionTitle.trimmingCharacters(in: .whitespaces)
                         Task {
-                            await vm.createSession(title: title.isEmpty ? nil : title, agent: selectedAgent)
-                            newSessionTitle = ""
-                            selectedAgent = nil
-                            showNewSession = false
+                            if let session = await vm.createSession(title: title.isEmpty ? nil : title, agent: selectedAgent) {
+                                if isPad {
+                                    appState.selectedSessionID = session.id
+                                    appState.selectedSessionTitle = session.displayTitle
+                                }
+                                newSessionTitle = ""
+                                selectedAgent = nil
+                                showNewSession = false
+                            }
                         }
                     }
                     .disabled(vm.isLoading)
@@ -181,6 +191,13 @@ struct SessionListView: View {
                 }
             }
         }
+    }
+
+    private var emptyDescription: String {
+        if !vm.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "Try a different title, agent, or date"
+        }
+        return vm.projects.isEmpty ? "Connect to a server" : "Tap + to create a session"
     }
 
     @ViewBuilder
@@ -229,10 +246,6 @@ private struct SessionRowView: View {
             }
 
             Spacer()
-
-            Image(systemName: "chevron.right")
-                .font(.caption)
-                .foregroundStyle(.tertiary)
         }
         .padding(.vertical, 2)
     }
