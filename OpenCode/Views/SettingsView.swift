@@ -29,6 +29,7 @@ struct SettingsView: View {
     private func settingsList(_ vm: SettingsViewModel) -> some View {
         List {
             connectionSection(vm)
+            debugSection
             serversSection(vm)
             if appState.isConnected {
                 modelsSection(vm)
@@ -54,6 +55,17 @@ struct SettingsView: View {
             } else {
                 Label("Not Connected", systemImage: "wifi.slash")
                     .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var debugSection: some View {
+        Section("Debug") {
+            Toggle(isOn: Binding(
+                get: { DebugLogger.isEnabled },
+                set: { DebugLogger.isEnabled = $0 }
+            )) {
+                Label("Streaming Trace", systemImage: "waveform.path.ecg")
             }
         }
     }

@@ -71,3 +71,48 @@ final class AppState {
         servers = decoded
     }
 }
+
+enum DebugLogger {
+    private static let enabledKey = "debug_streaming_trace_enabled"
+    private static let maxLength = 2_000
+
+    static var isEnabled: Bool {
+        get { UserDefaults.standard.bool(forKey: enabledKey) }
+        set {
+            UserDefaults.standard.set(newValue, forKey: enabledKey)
+            if newValue {
+                log("Debug", "Streaming trace enabled")
+            } else {
+                print("[OpenCodeDebug][Debug] Streaming trace disabled")
+            }
+        }
+    }
+
+    static func log(_ category: String, _ message: String) {
+        log(category) { message }
+    }
+
+    static func log(_ category: String, _ message: () -> String) {
+        guard isEnabled else { return }
+        print("[OpenCodeDebug][\(category)] \(timestamp()) \(message())")
+    }
+
+    static func redactedPreview(_ text: String, limit: Int = 120) -> String {
+        let singleLine = text.replacingOccurrences(of: "\n", with: "\\n")
+        if singleLine.count <= limit {
+            return singleLine
+        }
+        return "\(singleLine.prefix(limit))..."
+    }
+
+    static func truncated(_ text: String, limit: Int = maxLength) -> String {
+        if text.count <= limit {
+            return text
+        }
+        return "\(text.prefix(limit))...[truncated \(text.count - limit) chars]"
+    }
+
+    private static func timestamp() -> String {
+        ISO8601DateFormatter().string(from: Date())
+    }
+}

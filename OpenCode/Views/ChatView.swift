@@ -31,8 +31,16 @@ struct ChatView: View {
                         hasVariants: !vm.availableVariants.isEmpty,
                         groupedModels: vm.groupedModelsByProvider,
                         sortedProviders: vm.sortedProviderNames,
-                        isSelected: { $0.id == vm.selectedModel },
+                        isSelected: { vm.isSelectedModel($0) },
                         onModelChange: { vm.setModel($0) }
+                    )
+                }
+
+                if !vm.availableVariants.isEmpty {
+                    VariantPickerView(
+                        currentVariant: vm.currentVariantName,
+                        variants: vm.availableVariants,
+                        onVariantChange: { vm.setVariant($0) }
                     )
                 }
 

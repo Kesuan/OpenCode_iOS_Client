@@ -42,14 +42,20 @@ struct ModelLimit: Codable {
     let output: Int
 }
 
+struct ModelReference: Codable, Equatable {
+    let providerID: String
+    let modelID: String
+}
+
 struct ModelSelection: Codable {
+    var providerID: String?
     var modelID: String?
     var variant: String?
 
     static func load() -> ModelSelection {
         guard let data = UserDefaults.standard.data(forKey: "model_selection"),
               let selection = try? JSONDecoder().decode(ModelSelection.self, from: data) else {
-            return ModelSelection(modelID: nil, variant: nil)
+            return ModelSelection(providerID: nil, modelID: nil, variant: nil)
         }
         return selection
     }

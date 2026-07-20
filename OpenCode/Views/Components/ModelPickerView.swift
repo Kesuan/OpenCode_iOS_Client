@@ -7,7 +7,7 @@ struct ModelPickerView: View {
     let groupedModels: [String: [ModelInfo]]
     let sortedProviders: [String]
     let isSelected: (ModelInfo) -> Bool
-    let onModelChange: (String) -> Void
+    let onModelChange: (ModelInfo) -> Void
 
     var body: some View {
         Menu {
@@ -32,7 +32,7 @@ struct ModelPickerView: View {
             Section(header: Text(provider)) {
                 ForEach(models) { model in
                     Button {
-                        onModelChange(model.id)
+                        onModelChange(model)
                     } label: {
                         HStack {
                             Text(model.name)
@@ -67,7 +67,7 @@ struct VariantPickerView: View {
             Button("Default") {
                 onVariantChange(nil)
             }
-            ForEach(variants, id: \.self) { variant in
+            ForEach(variants.filter { $0 != "default" }, id: \.self) { variant in
                 Button(variant) {
                     onVariantChange(variant)
                 }

@@ -63,6 +63,25 @@ struct TokenInfo: Codable, Equatable {
     let input: Int
     let output: Int
     let reasoning: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case input
+        case output
+        case reasoning
+    }
+
+    init(input: Int, output: Int, reasoning: Int) {
+        self.input = input
+        self.output = output
+        self.reasoning = reasoning
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        input = container.decodeLossyIntIfPresent(forKey: .input) ?? 0
+        output = container.decodeLossyIntIfPresent(forKey: .output) ?? 0
+        reasoning = container.decodeLossyIntIfPresent(forKey: .reasoning) ?? 0
+    }
 }
 
 // MARK: - Raw API response types (MessageV2.WithParts)
@@ -125,7 +144,7 @@ struct PartTimeRaw: Codable {
 
 // MARK: - SSE Event
 
-struct ServerEvent: Codable {
+struct ServerEvent: Decodable {
     let id: String
     let type: String
     let data: EventData?
@@ -134,9 +153,33 @@ struct ServerEvent: Codable {
     var sessionID: String? {
         data?.sessionID ?? properties?["sessionID"]?.value as? String
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case type
+        case data
+        case properties
+        case payload
+    }
+
+    init(from decoder: Decoder) throws {
+        let root = try decoder.container(keyedBy: CodingKeys.self)
+        let eventContainer: KeyedDecodingContainer<CodingKeys>
+        if root.contains(.payload) {
+            eventContainer = try root.nestedContainer(keyedBy: CodingKeys.self, forKey: .payload)
+        } else {
+            eventContainer = root
+        }
+
+        id = try eventContainer.decode(String.self, forKey: .id)
+        type = try eventContainer.decode(String.self, forKey: .type)
+        properties = eventContainer.decodeSafely([String: AnyCodable].self, forKey: .properties)
+        data = eventContainer.decodeSafely(EventData.self, forKey: .data)
+            ?? eventContainer.decodeSafely(EventData.self, forKey: .properties)
+    }
 }
 
-struct EventData: Codable {
+struct EventData: Decodable {
     let timestamp: Int?
     let sessionID: String?
     let delta: String?
@@ -153,6 +196,47 @@ struct EventData: Codable {
     let content: [[String: AnyCodable]]?
     let error: ToolEventError?
     let model: EventModel?
+
+    private enum CodingKeys: String, CodingKey {
+        case timestamp
+        case sessionID
+        case delta
+        case text
+        case reasoningID
+        case callID
+        case tool
+        case name
+        case finish
+        case cost
+        case agent
+        case tokens
+        case input
+        case provider
+        case content
+        case error
+        case model
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        timestamp = container.decodeLossyIntIfPresent(forKey: .timestamp)
+        sessionID = container.decodeSafely(String.self, forKey: .sessionID)
+        delta = container.decodeSafely(String.self, forKey: .delta)
+        text = container.decodeSafely(String.self, forKey: .text)
+        reasoningID = container.decodeSafely(String.self, forKey: .reasoningID)
+        callID = container.decodeSafely(String.self, forKey: .callID)
+        tool = container.decodeSafely(String.self, forKey: .tool)
+            ?? container.decodeSafely(String.self, forKey: .name)
+        finish = container.decodeSafely(String.self, forKey: .finish)
+        cost = container.decodeSafely(Double.self, forKey: .cost)
+        agent = container.decodeSafely(String.self, forKey: .agent)
+        tokens = container.decodeSafely(TokenInfo.self, forKey: .tokens)
+        input = container.decodeSafely([String: AnyCodable].self, forKey: .input)
+        provider = container.decodeSafely([String: AnyCodable].self, forKey: .provider)
+        content = container.decodeSafely([[String: AnyCodable]].self, forKey: .content)
+        error = container.decodeSafely(ToolEventError.self, forKey: .error)
+        model = container.decodeSafely(EventModel.self, forKey: .model)
+    }
 }
 
 struct EventModel: Codable {
@@ -164,6 +248,25 @@ struct EventModel: Codable {
 struct ToolEventError: Codable {
     let type: String?
     let message: String?
+}
+
+private extension KeyedDecodingContainer {
+    func decodeSafely<T: Decodable>(_ type: T.Type, forKey key: Key) -> T? {
+        try? decodeIfPresent(type, forKey: key)
+    }
+
+    func decodeLossyIntIfPresent(forKey key: Key) -> Int? {
+        if let value = try? decodeIfPresent(Int.self, forKey: key) {
+            return value
+        }
+        if let value = try? decodeIfPresent(Double.self, forKey: key) {
+            return Int(value)
+        }
+        if let value = try? decodeIfPresent(String.self, forKey: key) {
+            return Int(value)
+        }
+        return nil
+    }
 }
 
 // MARK: - Prompt payload

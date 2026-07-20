@@ -146,7 +146,14 @@ final class APIClient {
         return raw.map(\.toChatMessage).sorted { $0.time < $1.time }
     }
 
-    func sendPrompt(sessionID: String, text: String, agent: String? = nil, imageData: [(data: Data, mime: String)] = []) async throws {
+    func sendPrompt(
+        sessionID: String,
+        text: String,
+        agent: String? = nil,
+        model: ModelReference? = nil,
+        variant: String? = nil,
+        imageData: [(data: Data, mime: String)] = []
+    ) async throws {
         guard let conn = connection else { throw APIError.notConnected }
         guard let dir = directory else { throw APIError.noDirectory }
         guard var components = URLComponents(url: conn.url!.appendingPathComponent("/session/\(sessionID)/prompt_async"), resolvingAgainstBaseURL: false) else {
@@ -170,11 +177,37 @@ final class APIClient {
 
         var body: [String: Any] = ["parts": parts]
         if let agent { body["agent"] = agent }
+        if let model {
+            body["model"] = [
+                "providerID": model.providerID,
+                "modelID": model.modelID,
+            ]
+        }
+        if let variant { body["variant"] = variant }
         let bodyData = try JSONSerialization.data(withJSONObject: body)
+        DebugLogger.log("Prompt") {
+            let modelText = model.map { "\($0.providerID)/\($0.modelID)" } ?? "nil"
+            let imageSummary = imageData.enumerated().map { index, image in
+                "#\(index + 1):\(image.mime),\(image.data.count)B"
+            }.joined(separator: ",")
+            return """
+            POST /session/\(sessionID)/prompt_async payload={agent:\(agent ?? "nil"),model:\(modelText),variant:\(variant ?? "nil"),textLength:\(trimmedLength(text)),textPreview:"\(DebugLogger.redactedPreview(text))",images:[\(imageSummary)]}
+            """
+        }
 
-        let (_, statusCode) = try await perform(.POST, url: url, body: bodyData, auth: conn.authHeader)
-        guard statusCode == 204 else {
-            throw APIError.httpError(statusCode: statusCode, message: nil)
+        do {
+            let (_, statusCode) = try await perform(.POST, url: url, body: bodyData, auth: conn.authHeader)
+            DebugLogger.log("Prompt") {
+                "POST /session/\(sessionID)/prompt_async status=\(statusCode)"
+            }
+            guard statusCode == 204 else {
+                throw APIError.httpError(statusCode: statusCode, message: nil)
+            }
+        } catch {
+            DebugLogger.log("Prompt") {
+                "POST /session/\(sessionID)/prompt_async failed error=\(error.localizedDescription)"
+            }
+            throw error
         }
     }
 
@@ -348,6 +381,10 @@ final class APIClient {
         } catch {
             throw APIError.connectionRefused(error)
         }
+    }
+
+    private func trimmedLength(_ text: String) -> Int {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).count
     }
 }
 

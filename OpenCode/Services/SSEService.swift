@@ -22,7 +22,10 @@ final class SSEService: NSObject {
     private var isActive = false
 
     private(set) var connectionStatus: SSEConnectionStatus = .disconnected {
-        didSet { onStatusChange?(connectionStatus) }
+        didSet {
+            DebugLogger.log("SSEStatus") { "\(connectionStatus)" }
+            onStatusChange?(connectionStatus)
+        }
     }
     var onStatusChange: ((SSEConnectionStatus) -> Void)?
 
@@ -33,6 +36,7 @@ final class SSEService: NSObject {
         self.authHeader = auth
         isActive = true
         reconnectAttempt = 0
+        DebugLogger.log("SSE") { "connect url=\(url.absoluteString)" }
         performConnect()
     }
 
@@ -41,6 +45,7 @@ final class SSEService: NSObject {
 
         disconnectSession()
         connectionStatus = reconnectAttempt > 0 ? .reconnecting(attempt: reconnectAttempt) : .connecting
+        DebugLogger.log("SSE") { "performConnect attempt=\(reconnectAttempt) url=\(url.absoluteString)" }
 
         var request = URLRequest(url: url)
         request.setValue("Basic \(auth)", forHTTPHeaderField: "Authorization")
@@ -86,6 +91,7 @@ final class SSEService: NSObject {
         guard isActive else { return }
         let delay = min(baseReconnectDelay * pow(2, Double(reconnectAttempt)), maxReconnectDelay)
         reconnectAttempt += 1
+        DebugLogger.log("SSE") { "scheduleReconnect attempt=\(reconnectAttempt) delay=\(delay)s" }
         reconnectTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
             guard let self, isActive, !Task.isCancelled else { return }
@@ -103,17 +109,24 @@ final class SSEService: NSObject {
 extension SSEService: URLSessionDataDelegate {
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         guard let text = String(data: data, encoding: .utf8) else { return }
+        DebugLogger.log("SSERaw") { "chunk bytes=\(data.count) text=\(DebugLogger.truncated(text))" }
         buffer += text
         processBuffer()
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        if let httpResponse = response as? HTTPURLResponse {
+            DebugLogger.log("SSE") { "response status=\(httpResponse.statusCode)" }
+        } else {
+            DebugLogger.log("SSE") { "response received" }
+        }
         connectionStatus = .connected
         reconnectAttempt = 0
         completionHandler(.allow)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+        DebugLogger.log("SSE") { "completed error=\(error?.localizedDescription ?? "nil") isActive=\(isActive)" }
         if isActive {
             scheduleReconnect()
         } else {
@@ -131,13 +144,27 @@ extension SSEService: URLSessionDataDelegate {
             let line = String(buffer[..<lineEnd])
             buffer = String(buffer[buffer.index(after: lineEnd)...])
 
-            if line.hasPrefix("event: ") {
+            let normalizedLine = line.trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
+
+            if normalizedLine.hasPrefix("event: ") {
                 // event type from SSE - we ignore it since we decode from data
-            } else if line.hasPrefix("data: ") {
-                let data = String(line.dropFirst(6)).trimmingCharacters(in: .whitespaces)
-                if let jsonData = data.data(using: .utf8),
-                   let event = try? decoder.decode(ServerEvent.self, from: jsonData) {
+            } else if normalizedLine.hasPrefix("data:") {
+                let data = String(normalizedLine.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+                DebugLogger.log("SSERaw") { "data=\(DebugLogger.truncated(data))" }
+                guard let jsonData = data.data(using: .utf8) else {
+                    DebugLogger.log("SSEDecode") { "failed reason=invalidUTF8 data=\(DebugLogger.truncated(data))" }
+                    continue
+                }
+                do {
+                    let event = try decoder.decode(ServerEvent.self, from: jsonData)
+                    DebugLogger.log("SSEDecode") {
+                        "success type=\(event.type) id=\(event.id) sessionID=\(event.sessionID ?? "nil")"
+                    }
                     continuation?.yield(event)
+                } catch {
+                    DebugLogger.log("SSEDecode") {
+                        "failed error=\(error.localizedDescription) data=\(DebugLogger.truncated(data))"
+                    }
                 }
             }
         }
