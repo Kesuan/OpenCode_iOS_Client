@@ -48,9 +48,13 @@ struct ModelPickerView: View {
 
     @ViewBuilder
     private var labelContent: some View {
+        let subtitleText: String? = {
+            guard hasVariants else { return nil }
+            return currentVariantName == "Default" ? nil : currentVariantName
+        }()
         AccessoryPickerLabel(
             title: currentModelName,
-            subtitle: hasVariants ? currentVariantName : nil,
+            subtitle: subtitleText,
             systemImage: "cpu"
         )
     }

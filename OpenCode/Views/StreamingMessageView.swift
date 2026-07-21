@@ -18,11 +18,23 @@ struct StreamingMessageView: View {
                         .foregroundStyle(.primary)
                 }
 
+                if let error = streaming.error, !error.isEmpty {
+                    Label {
+                        Text(error)
+                            .font(.callout)
+                            .foregroundStyle(.red)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.red)
+                    }
+                    .padding(.vertical, 4)
+                }
+
                 if !streaming.displayToolCalls.isEmpty {
                     toolCallsView
                 }
 
-                if !streaming.isComplete {
+                if !streaming.isComplete && (streaming.error?.isEmpty ?? true) {
                     HStack(spacing: 4) {
                         ProgressView()
                             .scaleEffect(0.7)

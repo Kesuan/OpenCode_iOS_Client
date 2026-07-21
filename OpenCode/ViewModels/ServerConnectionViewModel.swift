@@ -9,7 +9,8 @@ enum ConnectionState: Equatable {
 
 @Observable
 final class ServerConnectionViewModel {
-    var baseURL = ""
+    var serverIP = ""
+    var serverPort = "4096"
     var username = "opencode"
     var password = ""
     var state: ConnectionState = .disconnected
@@ -24,7 +25,16 @@ final class ServerConnectionViewModel {
     }
 
     var canConnect: Bool {
-        !baseURL.trimmingCharacters(in: .whitespaces).isEmpty
+        !serverIP.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    var baseURL: String {
+        let ip = serverIP.trimmingCharacters(in: .whitespacesAndNewlines)
+        let port = serverPort.trimmingCharacters(in: .whitespacesAndNewlines)
+        if port.isEmpty || port == "80" {
+            return "http://\(ip)"
+        }
+        return "http://\(ip):\(port)"
     }
 
     func connect() async {
@@ -51,7 +61,16 @@ final class ServerConnectionViewModel {
 
     func loadSaved() {
         guard let saved = try? keychain.load() else { return }
-        baseURL = saved.baseURL
+        if let host = URL(string: saved.baseURL)?.host {
+            serverIP = host
+        } else {
+            serverIP = saved.baseURL
+        }
+        if let port = URL(string: saved.baseURL)?.port {
+            serverPort = String(port)
+        } else {
+            serverPort = "4096"
+        }
         username = saved.username
         password = saved.password
     }

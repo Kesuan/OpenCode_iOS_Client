@@ -23,6 +23,10 @@ final class ChatViewModel {
     private let sessionTitle: String
     private var loadedMessageIDs = Set<String>()
     private var modelSelection: ModelSelection
+    /// The server-assigned messageID of the assistant message currently being
+    /// streamed. Parts belonging to other messages (e.g. the user echo) are
+    /// ignored so they don't pollute the streaming bubble.
+    private var streamingAssistantMessageID: String?
 
     init(sessionID: String, title: String, api: APIClient = .shared) {
         self.sessionID = sessionID
@@ -224,6 +228,7 @@ final class ChatViewModel {
             }
             self.error = error.localizedDescription
             streamingMessage?.isComplete = true
+            streamingAssistantMessageID = nil
             isStreaming = false
             finalizeStreaming(reason: "sendPrompt failed")
         }
@@ -234,6 +239,7 @@ final class ChatViewModel {
         DebugLogger.log("ChatSend") { "cancel requested sessionID=\(sessionID)" }
         isStreaming = false
         streamingMessage?.isComplete = true
+        streamingAssistantMessageID = nil
         do {
             try await api.cancelSession(sessionID: sessionID)
         } catch {
@@ -423,6 +429,7 @@ final class ChatViewModel {
             let message = event.data?.error?.message ?? "Step failed"
             streamingMessage?.error = message
             streamingMessage?.isComplete = true
+            self.error = message
             DebugLogger.log("ChatStream") { "step.failed id=\(event.id) error=\(message)" }
             finalizeStreaming(reason: "step failed")
 
@@ -430,12 +437,234 @@ final class ChatViewModel {
             let message = sessionErrorMessage(from: event)
             streamingMessage?.error = message
             streamingMessage?.isComplete = true
+            self.error = message
             DebugLogger.log("ChatStream") { "session.error id=\(event.id) error=\(message)" }
             finalizeStreaming(reason: "session error")
+
+        // MARK: - v1 instance SSE events (the /global/event stream actually
+        // emits these, not session.next.*). They carry the part/message model
+        // in `properties` rather than the flat `data` used by v2 events.
+
+        case "session.status":
+            let statusType = (event.properties?["status"]?.value as? [String: Any])?["type"] as? String
+            DebugLogger.log("ChatStream") { "session.status id=\(event.id) status=\(statusType ?? "nil")" }
+            if statusType == "idle" {
+                finishStreamingIfRunning(reason: "session idle")
+            }
+
+        case "session.idle":
+            finishStreamingIfRunning(reason: "session.idle event")
+            DebugLogger.log("ChatStream") { "session.idle id=\(event.id)" }
+
+        case "message.updated":
+            guard let info = event.properties?["info"]?.value as? [String: Any] else {
+                DebugLogger.log("ChatIgnore") { "reason=missing info type=\(event.type) id=\(event.id)" }
+                return
+            }
+            let role = info["role"] as? String
+            let messageID = info["id"] as? String
+            DebugLogger.log("ChatStream") { "message.updated id=\(event.id) role=\(role ?? "nil") messageID=\(messageID ?? "nil")" }
+            // Seed the streaming bubble when the assistant message is created.
+            // Only the assistant message drives the streaming bubble; user
+            // message parts (echoed back by the server) are ignored.
+            if role == "assistant", let messageID {
+                streamingAssistantMessageID = messageID
+                if streamingMessage == nil {
+                    streamingMessage = StreamingAssistantMessage(id: messageID)
+                } else {
+                    streamingMessage?.id = messageID
+                }
+            }
+
+        case "message.part.updated":
+            handlePartUpdated(event)
+
+        case "message.part.delta":
+            handlePartDelta(event)
+
+        case "message.removed":
+            guard let messageID = event.properties?["messageID"]?.value as? String else {
+                DebugLogger.log("ChatIgnore") { "reason=missing messageID type=\(event.type) id=\(event.id)" }
+                return
+            }
+            removeMessageLocally(messageID)
+            DebugLogger.log("ChatStream") { "message.removed id=\(event.id) messageID=\(messageID)" }
+
+        case "message.part.removed":
+            guard let messageID = event.properties?["messageID"]?.value as? String,
+                  let partID = event.properties?["partID"]?.value as? String else {
+                DebugLogger.log("ChatIgnore") { "reason=missing messageID/partID type=\(event.type) id=\(event.id)" }
+                return
+            }
+            removePartLocally(messageID: messageID, partID: partID)
+            DebugLogger.log("ChatStream") { "message.part.removed id=\(event.id) messageID=\(messageID) partID=\(partID)" }
+
+        case "session.deleted":
+            DebugLogger.log("ChatStream") { "session.deleted id=\(event.id) sessionID=\(sessionID)" }
 
         default:
             DebugLogger.log("ChatIgnore") { "reason=unhandled type=\(event.type) id=\(event.id)" }
             break
+        }
+    }
+
+    /// Extract the `part` object from a `message.part.updated` event's
+    /// properties. The part is a nested dict with `type`, `id`, `text`,
+    /// `tool`, `callID`, `state`, `time`, etc.
+    private func partDict(from event: ServerEvent) -> [String: Any]? {
+        event.properties?["part"]?.value as? [String: Any]
+    }
+
+    @MainActor
+    private func handlePartUpdated(_ event: ServerEvent) {
+        guard let part = partDict(from: event),
+              let partType = part["type"] as? String,
+              let partID = part["id"] as? String else {
+            DebugLogger.log("ChatIgnore") { "reason=missing part fields type=\(event.type) id=\(event.id)" }
+            return
+        }
+        let messageID = part["messageID"] as? String
+        // Only apply parts that belong to the assistant message being
+        // streamed. The server first echoes the user's text part (before the
+        // assistant message is even created); without this guard that user
+        // text would be written into the assistant streaming bubble. We
+        // require streamingAssistantMessageID to be set (via a prior
+        // message.updated with role=assistant) AND to match this part's
+        // messageID.
+        guard let assistantID = streamingAssistantMessageID, messageID == assistantID else {
+            DebugLogger.log("ChatIgnore") { "reason=part not for streaming assistant partMsg=\(messageID ?? "nil") streamingID=\(streamingAssistantMessageID ?? "nil") type=\(event.type) id=\(event.id)" }
+            return
+        }
+        // Skip lifecycle parts that don't carry displayable content.
+        let skipTypes: Set<String> = ["step-start", "step-finish", "snapshot", "patch", "agent", "retry", "compaction"]
+        guard !skipTypes.contains(partType) else {
+            DebugLogger.log("ChatStream") { "part.updated skip type=\(partType) id=\(event.id) partID=\(partID)" }
+            return
+        }
+
+        switch partType {
+        case "text":
+            let text = (part["text"] as? String) ?? ""
+            // Only overwrite if the incoming text is at least as long; deltas
+            // may still be in flight and a stale shorter snapshot would erase
+            // the accumulated buffer.
+            if text.count >= (streamingMessage?.text.count ?? 0) {
+                streamingMessage?.text = text
+            }
+            DebugLogger.log("ChatStream") { "part.updated text id=\(event.id) partID=\(partID) len=\(text.count)" }
+
+        case "reasoning":
+            let text = (part["text"] as? String) ?? ""
+            if text.count >= (streamingMessage?.reasoning.count ?? 0) {
+                streamingMessage?.reasoning = text
+            }
+            DebugLogger.log("ChatStream") { "part.updated reasoning id=\(event.id) partID=\(partID) len=\(text.count)" }
+
+        case "tool":
+            guard let callID = (part["callID"] as? String) ?? partID as String? else { return }
+            let toolName = (part["tool"] as? String) ?? "tool"
+            let state = (part["state"] as? [String: Any]) ?? [:]
+            let statusStr = (state["status"] as? String) ?? "pending"
+            let title = (state["title"] as? String) ?? toolName
+            let status: ToolCallStatus
+            switch statusStr {
+            case "completed":
+                let output = (state["output"] as? String) ?? ""
+                status = .completed(output: output, title: title)
+            case "error":
+                let errMsg = (state["error"] as? String) ?? "Tool failed"
+                status = .failed(error: errMsg)
+            case "running":
+                status = .running(title: title)
+            default:
+                status = .pending
+            }
+            let existing = streamingMessage?.toolCalls[callID]
+            let output = existing?.output ?? ((state["output"] as? String) ?? "")
+            streamingMessage?.toolCalls[callID] = ToolCallState(
+                id: callID, name: toolName, status: status, output: output
+            )
+            DebugLogger.log("ChatStream") { "part.updated tool id=\(event.id) partID=\(partID) callID=\(callID) tool=\(toolName) status=\(statusStr)" }
+
+        default:
+            DebugLogger.log("ChatIgnore") { "reason=unhandled part type=\(partType) id=\(event.id)" }
+        }
+    }
+
+    @MainActor
+    private func handlePartDelta(_ event: ServerEvent) {
+        guard let partID = event.properties?["partID"]?.value as? String,
+              let field = event.properties?["field"]?.value as? String,
+              let delta = event.properties?["delta"]?.value as? String else {
+            DebugLogger.log("ChatIgnore") { "reason=missing delta fields type=\(event.type) id=\(event.id)" }
+            return
+        }
+        let messageID = event.properties?["messageID"]?.value as? String
+        // Only apply deltas for the assistant message being streamed. The
+        // server may also emit deltas for the user message echo; without this
+        // guard they would be appended to the assistant streaming bubble.
+        guard let assistantID = streamingAssistantMessageID, messageID == assistantID else {
+            DebugLogger.log("ChatIgnore") { "reason=delta not for streaming assistant deltaMsg=\(messageID ?? "nil") streamingID=\(streamingAssistantMessageID ?? "nil") type=\(event.type) id=\(event.id)" }
+            return
+        }
+        switch field {
+        case "text":
+            streamingMessage?.text += delta
+        case "reasoning":
+            streamingMessage?.reasoning += delta
+        default:
+            // Other fields (e.g. tool input) are not streamed into the bubble.
+            DebugLogger.log("ChatIgnore") { "reason=unhandled delta field=\(field) id=\(event.id)" }
+            return
+        }
+        DebugLogger.log("ChatStream") {
+            "part.delta id=\(event.id) partID=\(partID) field=\(field) deltaLen=\(delta.count) textLen=\(streamingMessage?.text.count ?? 0)"
+        }
+    }
+
+    /// Finalize streaming when the session returns to idle. This is the v1
+    /// equivalent of session.next.step.ended: the server signals completion
+    /// via `session.status: idle` / `session.idle` rather than an explicit
+    /// step-ended event.
+    @MainActor
+    private func finishStreamingIfRunning(reason: String) {
+        guard isStreaming, streamingMessage != nil else {
+            DebugLogger.log("ChatFinalize") { "skip reason=\(reason) not streaming sessionID=\(sessionID)" }
+            return
+        }
+        streamingMessage?.isComplete = true
+        finalizeStreaming(reason: reason)
+    }
+
+    /// Remove a message from the local list when the server reports it was
+    /// deleted (e.g. via `/undo` revert cleanup or an explicit delete). Without
+    /// this the local cache stays out of sync with the server.
+    @MainActor
+    private func removeMessageLocally(_ messageID: String) {
+        if let index = messages.firstIndex(where: { $0.id == messageID }) {
+            messages.remove(at: index)
+            loadedMessageIDs.remove(messageID)
+        }
+        if streamingMessage?.id == messageID {
+            streamingMessage = nil
+            isStreaming = false
+        }
+    }
+
+    /// Remove a single part from a message. Used by partial revert cleanup.
+    /// Currently a no-op for the flat ChatMessage model (parts are merged at
+    /// load time), but kept for completeness and future part-level UI.
+    @MainActor
+    private func removePartLocally(messageID: String, partID: String) {
+        guard let index = messages.firstIndex(where: { $0.id == messageID }) else { return }
+        let msg = messages[index]
+        let filtered = msg.toolCalls.filter { $0.id != partID }
+        if filtered.count != msg.toolCalls.count {
+            messages[index] = ChatMessage(
+                id: msg.id, role: msg.role, time: msg.time, text: msg.text,
+                reasoning: msg.reasoning, toolCalls: filtered, tokenInfo: msg.tokenInfo,
+                agent: msg.agent, images: msg.images
+            )
         }
     }
 
@@ -461,20 +690,38 @@ final class ChatViewModel {
             DebugLogger.log("ChatFinalize") { "skip reason=\(reason) no streamingMessage sessionID=\(sessionID)" }
             return
         }
-        guard streaming.isComplete || !streaming.text.isEmpty else {
+        // Keep the streaming bubble only if there is something to show:
+        // completed content, partial text, reasoning, tool calls, or an
+        // error. Dropping an error here would silently swallow server-side
+        // failures (session.error / step.failed), making the chat appear to
+        // terminate without reason.
+        let hasError = !(streaming.error?.isEmpty ?? true)
+        let hasContent = !streaming.text.isEmpty
+            || !streaming.reasoning.isEmpty
+            || !streaming.toolCalls.isEmpty
+        guard streaming.isComplete || hasContent || hasError else {
             DebugLogger.log("ChatFinalize") {
                 "drop reason=\(reason) incomplete empty sessionID=\(sessionID)"
             }
             streamingMessage = nil
             isStreaming = false
+            streamingAssistantMessageID = nil
             return
         }
         DebugLogger.log("ChatFinalize") {
-            "append reason=\(reason) sessionID=\(sessionID) textLength=\(streaming.text.count) reasoningLength=\(streaming.reasoning.count) tools=\(streaming.toolCalls.count) complete=\(streaming.isComplete)"
+            "append reason=\(reason) sessionID=\(sessionID) textLength=\(streaming.text.count) reasoningLength=\(streaming.reasoning.count) tools=\(streaming.toolCalls.count) complete=\(streaming.isComplete) error=\(streaming.error ?? "nil")"
+        }
+        // Surface the error as the assistant text so it persists in history
+        // and is visible in MessageBubbleView, not only in the live bubble.
+        let messageText: String
+        if streaming.text.isEmpty, let error = streaming.error, !error.isEmpty {
+            messageText = error
+        } else {
+            messageText = streaming.text
         }
         let msg = ChatMessage(
             id: streaming.id, role: .assistant, time: Date(),
-            text: streaming.text,
+            text: messageText,
             reasoning: streaming.reasoning.isEmpty ? nil : streaming.reasoning,
             toolCalls: streaming.displayToolCalls.map {
                 ToolCallInfo(id: $0.id, name: $0.name, status: $0.status, output: $0.output)
@@ -487,6 +734,7 @@ final class ChatViewModel {
         loadedMessageIDs.insert(msg.id)
         streamingMessage = nil
         isStreaming = false
+        streamingAssistantMessageID = nil
     }
 
     private func modelDescription(_ model: ModelReference?) -> String {

@@ -7,7 +7,7 @@ struct ServerConnectionView: View {
     @Environment(\.dismiss) private var dismiss
 
     enum Field {
-        case url, username, password
+        case ip, port, username, password
     }
 
     var body: some View {
@@ -60,12 +60,18 @@ struct ServerConnectionView: View {
 
     @ViewBuilder
     private var formFields: some View {
-        TextField("Server URL", text: $vm.baseURL)
+        TextField("IP Address", text: $vm.serverIP)
             .textContentType(.URL)
-            .keyboardType(.URL)
+            .keyboardType(.numbersAndPunctuation)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
-            .focused($focusedField, equals: .url)
+            .focused($focusedField, equals: .ip)
+
+        TextField("Port", text: $vm.serverPort)
+            .keyboardType(.numberPad)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .focused($focusedField, equals: .port)
 
         TextField("Username", text: $vm.username)
             .textContentType(.username)

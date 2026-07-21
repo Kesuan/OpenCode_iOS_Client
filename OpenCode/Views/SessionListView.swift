@@ -82,43 +82,36 @@ struct SessionListView: View {
         }
     }
 
+    @ViewBuilder
     private var sessionList: some View {
-        List {
-            if vm.projects.isEmpty && !appState.servers.isEmpty {
-                Section {
-                    ContentUnavailableView {
-                        Label("No Projects", systemImage: "folder")
-                    } description: {
-                        Text("This server has no projects yet. Add one or check the server connection.")
-                    } actions: {
-                        Button {
-                            showAddProject = true
-                        } label: {
-                            Label("Add Project", systemImage: "plus")
-                        }
-                        .opencodeProminentActionStyle()
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 24)
+        if vm.projects.isEmpty && !appState.servers.isEmpty {
+            ContentUnavailableView {
+                Label("No Projects", systemImage: "folder")
+            } description: {
+                Text("This server has no projects yet. Add one or check the server connection.")
+            } actions: {
+                Button {
+                    showAddProject = true
+                } label: {
+                    Label("Add Project", systemImage: "plus")
                 }
-            } else if appState.servers.isEmpty {
-                Section {
-                    ContentUnavailableView {
-                        Label("No Server", systemImage: "server.rack")
-                    } description: {
-                        Text("Add an OpenCode server to get started.")
-                    } actions: {
-                        Button {
-                            showServerList = true
-                        } label: {
-                            Label("Add Server", systemImage: "plus")
-                        }
-                        .opencodeProminentActionStyle()
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 24)
+                .opencodeProminentActionStyle()
+            }
+        } else if appState.servers.isEmpty {
+            ContentUnavailableView {
+                Label("No Server", systemImage: "server.rack")
+            } description: {
+                Text("Add an OpenCode server to get started.")
+            } actions: {
+                Button {
+                    showServerList = true
+                } label: {
+                    Label("Add Server", systemImage: "plus")
                 }
-            } else {
+                .opencodeProminentActionStyle()
+            }
+        } else {
+            List {
                 if let error = vm.error {
                     Section {
                         InlineErrorView(message: error) {
@@ -169,8 +162,8 @@ struct SessionListView: View {
                     .listRowSeparator(.hidden)
                 }
             }
+            .listStyle(.plain)
         }
-        .listStyle(.plain)
     }
 
     private var newSessionSheet: some View {

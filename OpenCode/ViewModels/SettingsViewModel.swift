@@ -4,7 +4,8 @@ import SwiftUI
 final class SettingsViewModel {
     var servers: [ServerConnection] = []
 
-    var baseURL = ""
+    var serverIP = ""
+    var serverPort = "4096"
     var username = "opencode"
     var password = ""
     var connectionError: String?
@@ -49,11 +50,21 @@ final class SettingsViewModel {
     }
 
     var canAddServer: Bool {
-        !baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !serverIP.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var baseURL: String {
+        let ip = serverIP.trimmingCharacters(in: .whitespacesAndNewlines)
+        let port = serverPort.trimmingCharacters(in: .whitespacesAndNewlines)
+        if port.isEmpty || port == "80" {
+            return "http://\(ip)"
+        }
+        return "http://\(ip):\(port)"
     }
 
     func prepareAddServerForm() {
-        baseURL = ""
+        serverIP = ""
+        serverPort = "4096"
         username = "opencode"
         password = ""
         addServerError = nil
@@ -61,19 +72,20 @@ final class SettingsViewModel {
 
     func addCurrent() -> Bool {
         guard canAddServer else {
-            addServerError = "Enter a server URL."
+            addServerError = "Enter a server IP."
             return false
         }
 
         let server = ServerConnection(
-            baseURL: baseURL.trimmingCharacters(in: .whitespacesAndNewlines),
+            baseURL: baseURL,
             username: username.trimmingCharacters(in: .whitespacesAndNewlines),
             password: password,
             lastUsed: Date()
         )
         appState.addServer(server)
         servers = appState.servers
-        baseURL = ""
+        serverIP = ""
+        serverPort = "4096"
         username = "opencode"
         password = ""
         addServerError = nil

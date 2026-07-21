@@ -147,12 +147,21 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section("New Server") {
-                    TextField("URL", text: Binding(
-                        get: { vm?.baseURL ?? "" },
-                        set: { vm?.baseURL = $0 }
+                    TextField("IP Address", text: Binding(
+                        get: { vm?.serverIP ?? "" },
+                        set: { vm?.serverIP = $0 }
                     ))
                     .textContentType(.URL)
-                    .keyboardType(.URL)
+                    .keyboardType(.numbersAndPunctuation)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+
+                    TextField("Port", text: Binding(
+                        get: { vm?.serverPort ?? "4096" },
+                        set: { vm?.serverPort = $0 }
+                    ))
+                    .textContentType(.URL)
+                    .keyboardType(.numberPad)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
 

@@ -21,6 +21,13 @@ final class SSEService: NSObject {
     private var reconnectTask: Task<Void, Never>?
     private var isActive = false
 
+    // A single, stable stream shared with consumers. `performConnect()` only
+    // swaps the underlying continuation on reconnect, so consumers iterating
+    // `stream` keep receiving events across reconnects instead of seeing the
+    // stream replaced underneath them and silently stopping.
+    private let stableStream: AsyncThrowingStream<ServerEvent, Error>
+    private let stableContinuation: AsyncThrowingStream<ServerEvent, Error>.Continuation
+
     private(set) var connectionStatus: SSEConnectionStatus = .disconnected {
         didSet {
             DebugLogger.log("SSEStatus") { "\(connectionStatus)" }
@@ -30,6 +37,14 @@ final class SSEService: NSObject {
     var onStatusChange: ((SSEConnectionStatus) -> Void)?
 
     var stream: AsyncThrowingStream<ServerEvent, Error>?
+
+    override init() {
+        let (s, c) = AsyncThrowingStream<ServerEvent, Error>.makeStream()
+        stableStream = s
+        stableContinuation = c
+        super.init()
+        stream = stableStream
+    }
 
     func connect(url: URL, auth: String) {
         self.url = url
@@ -53,9 +68,10 @@ final class SSEService: NSObject {
         request.timeoutInterval = .infinity
         request.cachePolicy = .reloadIgnoringLocalCacheData
 
-        let (stream, continuation) = AsyncThrowingStream<ServerEvent, Error>.makeStream()
-        self.stream = stream
-        self.continuation = continuation
+        // Reuse the stable continuation across reconnects so consumers
+        // iterating `stream` keep receiving events. Only the URLSession
+        // task is rebuilt here.
+        self.continuation = stableContinuation
 
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = .infinity
@@ -73,9 +89,11 @@ final class SSEService: NSObject {
         session?.invalidateAndCancel()
         task = nil
         session = nil
-        continuation?.finish()
+        // Do NOT finish the continuation here: this is also called from
+        // performConnect() before a reconnect. Finishing would tear down the
+        // stable stream and silently stop all consumers. The continuation is
+        // finished only on final disconnect().
         continuation = nil
-        stream = nil
         buffer = ""
     }
 
@@ -84,6 +102,7 @@ final class SSEService: NSObject {
         reconnectTask?.cancel()
         reconnectTask = nil
         disconnectSession()
+        stableContinuation.finish()
         connectionStatus = .disconnected
     }
 
@@ -131,9 +150,9 @@ extension SSEService: URLSessionDataDelegate {
             scheduleReconnect()
         } else {
             if let error {
-                continuation?.finish(throwing: error)
+                stableContinuation.finish(throwing: error)
             } else {
-                continuation?.finish()
+                stableContinuation.finish()
             }
             connectionStatus = .disconnected
         }
@@ -160,7 +179,7 @@ extension SSEService: URLSessionDataDelegate {
                     DebugLogger.log("SSEDecode") {
                         "success type=\(event.type) id=\(event.id) sessionID=\(event.sessionID ?? "nil")"
                     }
-                    continuation?.yield(event)
+                    stableContinuation.yield(event)
                 } catch {
                     DebugLogger.log("SSEDecode") {
                         "failed error=\(error.localizedDescription) data=\(DebugLogger.truncated(data))"

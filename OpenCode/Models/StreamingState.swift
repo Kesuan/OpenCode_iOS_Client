@@ -2,7 +2,7 @@ import Foundation
 
 @Observable
 final class StreamingAssistantMessage {
-    let id: String
+    var id: String
     var text: String = ""
     var reasoning: String = ""
     var toolCalls: [String: ToolCallState] = [:]
