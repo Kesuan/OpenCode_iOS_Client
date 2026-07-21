@@ -249,16 +249,30 @@ final class APIClient {
 
     func listModels() async throws -> [ModelInfo] {
         guard let conn = connection else { throw APIError.notConnected }
-        guard let dir = directory else { throw APIError.noDirectory }
         guard var components = URLComponents(url: conn.url!.appendingPathComponent("/api/model"), resolvingAgainstBaseURL: false) else {
             throw APIError.invalidURL
         }
-        components.queryItems = [URLQueryItem(name: "directory", value: dir)]
+        // /api/model scopes its response to a project location, encoded as a
+        // deepObject query param (location[directory]). With no project
+        // selected the server falls back to its working directory.
+        if let dir = directory {
+            components.queryItems = [URLQueryItem(name: "location[directory]", value: dir)]
+        }
         guard let url = components.url else { throw APIError.invalidURL }
 
         let (data, statusCode) = try await perform(.GET, url: url, auth: conn.authHeader)
         guard statusCode == 200 else {
             throw APIError.httpError(statusCode: statusCode, message: String(data: data, encoding: .utf8))
+        }
+        return try decodeModels(data)
+    }
+
+    /// Current servers wrap the model list as `{ location, data }`; earlier
+    /// servers returned a bare array. Decode the wrapped shape first, then
+    /// fall back so the client works across both.
+    private func decodeModels(_ data: Data) throws -> [ModelInfo] {
+        if let wrapped = try? decoder.decode(ModelListResponse.self, from: data) {
+            return wrapped.data
         }
         return try decoder.decode([ModelInfo].self, from: data)
     }
@@ -386,6 +400,11 @@ final class APIClient {
     private func trimmedLength(_ text: String) -> Int {
         text.trimmingCharacters(in: .whitespacesAndNewlines).count
     }
+}
+
+/// Wraps the v2 `/api/model` response shape: `{ location, data }`.
+private struct ModelListResponse: Codable {
+    let data: [ModelInfo]
 }
 
 // MARK: - Model conversion
