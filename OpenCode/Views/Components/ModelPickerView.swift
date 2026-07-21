@@ -15,8 +15,7 @@ struct ModelPickerView: View {
         } label: {
             labelContent
         }
-        .controlSize(.small)
-        .opencodeAccessoryControlStyle()
+        .opencodeToolbarPickerStyle()
     }
 
     @ViewBuilder
@@ -78,7 +77,6 @@ struct VariantPickerView: View {
                 systemImage: "brain"
             )
         }
-        .controlSize(.small)
-        .opencodeAccessoryControlStyle()
+        .opencodeToolbarPickerStyle()
     }
 }

@@ -83,8 +83,7 @@ struct TerminalView: View {
     }
 
     private var inputBar: some View {
-        VStack(spacing: 0) {
-            Divider()
+        GlassComposerContainer {
             HStack(spacing: 8) {
                 TextField("Enter command", text: $vm.inputText)
                     .textFieldStyle(.plain)
@@ -99,25 +98,52 @@ struct TerminalView: View {
                     .disabled(!vm.isConnected)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(Color(.secondarySystemBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .opencodeComposerFieldBackground(cornerRadius: 8)
 
-                Button {
-                    vm.sendCommand()
-                } label: {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(.system(size: 28))
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(canSendCommand ? Color.accentColor : Color.secondary)
-                .frame(width: 36, height: 36)
-                .disabled(!canSendCommand)
-                .accessibilityLabel("Send Command")
+                sendButton
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
         }
-        .background(.bar)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .opencodeComposerChrome()
+    }
+
+    @ViewBuilder
+    private var sendButton: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            Button {
+                vm.sendCommand()
+            } label: {
+                Image(systemName: "arrow.up")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(canSendCommand ? Color.white : Color.secondary)
+                    .frame(width: 36, height: 36)
+                    .contentShape(Circle())
+            }
+            .glassEffect(canSendCommand ? Glass.regular.interactive().tint(.accentColor) : Glass.regular.interactive(), in: Circle())
+            .disabled(!canSendCommand)
+            .accessibilityLabel("Send Command")
+        } else {
+            legacySendButton
+        }
+        #else
+        legacySendButton
+        #endif
+    }
+
+    private var legacySendButton: some View {
+        Button {
+            vm.sendCommand()
+        } label: {
+            Image(systemName: "arrow.up.circle.fill")
+                .font(.system(size: 28))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(canSendCommand ? Color.accentColor : Color.secondary)
+        .frame(width: 36, height: 36)
+        .disabled(!canSendCommand)
+        .accessibilityLabel("Send Command")
     }
 
     private var showsInputBar: Bool {

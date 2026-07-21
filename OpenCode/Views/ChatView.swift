@@ -136,35 +136,49 @@ struct ChatView: View {
                 imageAttachmentStrip
             }
 
-            HStack(alignment: .bottom, spacing: 8) {
-                photoButton
+            GlassComposerContainer {
+                HStack(alignment: .bottom, spacing: 8) {
+                    photoButton
 
-                TextField("Message", text: $inputText, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .focused($inputFocused)
-                    .lineLimit(1...6)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(Color(.secondarySystemBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    TextField("Message", text: $inputText, axis: .vertical)
+                        .textFieldStyle(.plain)
+                        .focused($inputFocused)
+                        .lineLimit(1...6)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .opencodeComposerFieldBackground()
 
-                composerActionButton
+                    composerActionButton
+                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
         }
-        .background(.bar)
-        .overlay(alignment: .top) {
-            Divider()
-        }
+        .opencodeComposerChrome()
     }
 
+    @ViewBuilder
     private var photoButton: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            photoPickerLabel
+                .frame(width: 36, height: 36)
+                .glassEffect(.regular.interactive(), in: Circle())
+        } else {
+            photoPickerLabel
+                .frame(width: 32, height: 32)
+        }
+        #else
+        photoPickerLabel
+            .frame(width: 32, height: 32)
+        #endif
+    }
+
+    private var photoPickerLabel: some View {
         PhotosPicker(selection: $selectedPhotos, matching: .images, photoLibrary: .shared()) {
             Image(systemName: "photo.on.rectangle")
                 .font(.system(size: 20))
                 .foregroundStyle(.secondary)
-                .frame(width: 32, height: 32)
                 .contentShape(Circle())
         }
         .onChange(of: selectedPhotos) { _, items in
@@ -172,7 +186,57 @@ struct ChatView: View {
         }
     }
 
+    @ViewBuilder
     private var composerActionButton: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            glassComposerActionButton
+        } else {
+            legacyComposerActionButton
+        }
+        #else
+        legacyComposerActionButton
+        #endif
+    }
+
+    #if compiler(>=6.2)
+    @available(iOS 26.0, *)
+    private var glassComposerActionButton: some View {
+        Button {
+            if vm.isStreaming {
+                Task { await vm.cancelStreaming() }
+            } else {
+                send()
+            }
+        } label: {
+            Image(systemName: vm.isStreaming ? "stop.fill" : "arrow.up")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(glassActionTint == nil ? Color.secondary : Color.white)
+                .frame(width: 36, height: 36)
+                .contentShape(Circle())
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .glassEffect(glassActionGlass, in: Circle())
+        .disabled(!vm.isStreaming && !canSend)
+        .accessibilityLabel(vm.isStreaming ? "Stop" : "Send")
+    }
+
+    @available(iOS 26.0, *)
+    private var glassActionTint: Color? {
+        vm.isStreaming ? .red : (canSend ? .accentColor : nil)
+    }
+
+    @available(iOS 26.0, *)
+    private var glassActionGlass: Glass {
+        let base = Glass.regular.interactive()
+        if let tint = glassActionTint {
+            return base.tint(tint)
+        }
+        return base
+    }
+    #endif
+
+    private var legacyComposerActionButton: some View {
         Button {
             if vm.isStreaming {
                 Task { await vm.cancelStreaming() }
@@ -185,6 +249,7 @@ struct ChatView: View {
                 .foregroundStyle(vm.isStreaming ? .red : (canSend ? .accentColor : .gray))
                 .frame(width: 32, height: 32)
                 .contentShape(Circle())
+                .contentTransition(.symbolEffect(.replace))
         }
         .disabled(!vm.isStreaming && !canSend)
         .accessibilityLabel(vm.isStreaming ? "Stop" : "Send")
@@ -216,7 +281,6 @@ struct ChatView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
         }
-        .background(.bar)
     }
 
     private func loadPhotos(_ items: [PhotosPickerItem]) async {

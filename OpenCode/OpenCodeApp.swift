@@ -160,7 +160,7 @@ private struct ContentView: View {
                                     Label("Disconnect", systemImage: "rectangle.portrait.and.arrow.right")
                                 }
                             } label: {
-                                Image(systemName: "ellipsis.circle")
+                                Image(systemName: "ellipsis")
                             }
                         }
                     }

@@ -20,7 +20,6 @@ struct SimpleAgentPicker: View {
                 systemImage: "terminal"
             )
         }
-        .controlSize(.small)
-        .opencodeAccessoryControlStyle()
+        .opencodeToolbarPickerStyle()
     }
 }

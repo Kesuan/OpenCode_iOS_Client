@@ -31,7 +31,29 @@ struct ConnectionStatusStrip: View {
         }
     }
 
+    @ViewBuilder
     private func strip(icon: String, title: String, tint: Color, showsProgress: Bool) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            // iOS 26+: floating glass pill, matching Liquid Glass status banners
+            HStack {
+                Spacer(minLength: 0)
+                stripLabel(icon: icon, title: title, tint: tint, showsProgress: showsProgress)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .glassEffect(.regular, in: Capsule())
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 4)
+        } else {
+            legacyStrip(icon: icon, title: title, tint: tint, showsProgress: showsProgress)
+        }
+        #else
+        legacyStrip(icon: icon, title: title, tint: tint, showsProgress: showsProgress)
+        #endif
+    }
+
+    private func stripLabel(icon: String, title: String, tint: Color, showsProgress: Bool) -> some View {
         HStack(spacing: 8) {
             if showsProgress {
                 ProgressView()
@@ -44,7 +66,12 @@ struct ConnectionStatusStrip: View {
             Text(title)
                 .font(.caption)
                 .foregroundStyle(tint)
+        }
+    }
 
+    private func legacyStrip(icon: String, title: String, tint: Color, showsProgress: Bool) -> some View {
+        HStack(spacing: 8) {
+            stripLabel(icon: icon, title: title, tint: tint, showsProgress: showsProgress)
             Spacer()
         }
         .padding(.horizontal, 12)
@@ -197,6 +224,23 @@ extension View {
         #endif
     }
 
+    /// Style for pickers placed in a toolbar. On iOS 26+ the toolbar already
+    /// renders items in glass, so applying another glass style would double up.
+    @ViewBuilder
+    func opencodeToolbarPickerStyle() -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            self.controlSize(.small)
+        } else {
+            self.controlSize(.small)
+                .buttonStyle(.bordered)
+        }
+        #else
+        self.controlSize(.small)
+            .buttonStyle(.bordered)
+        #endif
+    }
+
     @ViewBuilder
     func opencodeProminentActionStyle() -> some View {
         #if compiler(>=6.2)
@@ -207,6 +251,60 @@ extension View {
         }
         #else
         self.buttonStyle(.borderedProminent)
+        #endif
+    }
+
+    /// Chrome behind a bottom composer bar. Floating (transparent) on iOS 26+,
+    /// classic material bar with a hairline divider before that.
+    @ViewBuilder
+    func opencodeComposerChrome() -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            self
+        } else {
+            self.background(.bar)
+                .overlay(alignment: .top) { Divider() }
+        }
+        #else
+        self.background(.bar)
+            .overlay(alignment: .top) { Divider() }
+        #endif
+    }
+
+    /// Background for a composer text field: glass capsule on iOS 26+,
+    /// filled rounded rectangle before that.
+    @ViewBuilder
+    func opencodeComposerFieldBackground(cornerRadius: CGFloat = 20) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular, in: Capsule())
+        } else {
+            self.background(Color(.secondarySystemBackground))
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        }
+        #else
+        self.background(Color(.secondarySystemBackground))
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        #endif
+    }
+}
+
+/// Groups glass composer controls so iOS 26+ renders them as one unioned
+/// Liquid Glass surface; a plain pass-through before that.
+struct GlassComposerContainer<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: 8) {
+                content
+            }
+        } else {
+            content
+        }
+        #else
+        content
         #endif
     }
 }
