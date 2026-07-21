@@ -88,29 +88,12 @@ private struct ContentView: View {
 
     @ViewBuilder
     private var sessionListContent: some View {
-        if appState.isConnected {
-            SessionListView()
-        } else {
-            ContentUnavailableView {
-                Label("Not Connected", systemImage: "wifi.slash")
-            } description: {
-                Text("Connect to a server in Settings")
-            } actions: {
-                NavigationLink {
-                    SettingsView()
-                } label: {
-                    Label("Open Settings", systemImage: "gearshape")
-                }
-                .opencodeProminentActionStyle()
-            }
-        }
+        SessionListView()
     }
 
     @ViewBuilder
     private var detailContent: some View {
-        if !appState.isConnected {
-            ContentUnavailableView("Connect to Begin", systemImage: "network", description: Text("Open Settings to choose an OpenCode server"))
-        } else if let id = appState.selectedSessionID {
+        if let id = appState.selectedSessionID {
             ChatView(sessionID: id, title: appState.selectedSessionTitle ?? "Chat")
         } else {
             ContentUnavailableView {
@@ -132,41 +115,38 @@ private struct ContentView: View {
 
     private var phoneLayout: some View {
         NavigationStack {
-            if appState.isConnected {
-                SessionListView()
-                    .toolbar {
-                        ToolbarItem(placement: .topBarLeading) {
-                            NavigationLink { SettingsView() } label: { Image(systemName: "gearshape") }
-                        }
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Menu {
-                                NavigationLink {
-                                    FileBrowserView()
-                                } label: {
-                                    Label("Files", systemImage: "folder")
-                                }
+            SessionListView()
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        NavigationLink { SettingsView() } label: { Image(systemName: "gearshape") }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            NavigationLink {
+                                FileBrowserView()
+                            } label: {
+                                Label("Files", systemImage: "folder")
+                            }
 
-                                NavigationLink {
-                                    TerminalView()
-                                } label: {
-                                    Label("Terminal", systemImage: "terminal")
-                                }
+                            NavigationLink {
+                                TerminalView()
+                            } label: {
+                                Label("Terminal", systemImage: "terminal")
+                            }
 
+                            if appState.isConnected {
                                 Divider()
-
                                 Button(role: .destructive) {
                                     appState.disconnect()
                                 } label: {
                                     Label("Disconnect", systemImage: "rectangle.portrait.and.arrow.right")
                                 }
-                            } label: {
-                                Image(systemName: "ellipsis")
                             }
+                        } label: {
+                            Image(systemName: "ellipsis")
                         }
                     }
-            } else {
-                ServerConnectionView()
-            }
+                }
         }
     }
 }

@@ -4,6 +4,7 @@ struct ServerConnectionView: View {
     @State private var vm = ServerConnectionViewModel()
     @FocusState private var focusedField: Field?
     @Environment(AppState.self) private var appState
+    @Environment(\.dismiss) private var dismiss
 
     enum Field {
         case url, username, password
@@ -136,7 +137,10 @@ struct ServerConnectionView: View {
                 lastUsed: Date()
             )
             appState.addServer(server)
-            appState.isConnected = true
+            // Use AppState.connect so `activeServerID` and the persisted
+            // active server id are also set, not just `isConnected`.
+            _ = await appState.connect(server)
+            dismiss()
         }
     }
 }
