@@ -40,3 +40,16 @@ This repository is intended to be public.
 - After project configuration changes, run `./setup.sh`.
 - Prefer building with Xcode or `xcodebuild` from this repository root.
 - If launch screen or plist generation changes, inspect the built `OpenCode.app/Info.plist`, not only Xcode build settings.
+
+## Reference Implementation
+
+This iOS client follows the OpenCode Desktop client as its reference implementation. The Desktop source is the source of truth for server API contracts, SSE event handling, session/message models, and the prompt flow.
+
+- Upstream repository: https://github.com/sst/opencode
+- Key Desktop sources to consult:
+  - `packages/app/src/context/server-session.ts` — SSE event reducer (`message.part.delta`, `message.part.updated`, `message.removed`, `session.status`, etc.)
+  - `packages/app/src/components/prompt-input/submit.ts` — prompt submission via `client.session.promptAsync`
+  - `packages/sdk/js/src/v2/gen/sdk.gen.ts` — generated SDK endpoint definitions
+  - `packages/protocol/src/` and `packages/schema/src/` — server protocol and schema definitions
+
+The iOS client uses the same v1 instance HTTP routes as Desktop (`/session/:id/prompt_async`, `/session/:id/message`, `/session/:id/abort`, `/global/event`, `/agent`, `/project`, `/global/health`), not the v2 `/api/*` routes. When changing SSE event handling, message decoding, or prompt behavior, align with the Desktop implementation to keep behavior consistent across clients.

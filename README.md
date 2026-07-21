@@ -11,6 +11,17 @@ SwiftUI iOS client for connecting to an OpenCode server from iPhone or iPad.
 - Browse project files and open a terminal connection when the server supports it.
 - Store server connection settings locally on device.
 
+## Reference Implementation
+
+This iOS client mirrors the behavior of the OpenCode Desktop client. When adding features or fixing bugs that involve the server API, SSE event handling, session/message models, or the prompt flow, consult the Desktop source as the source of truth:
+
+- Upstream OpenCode repository: https://github.com/sst/opencode
+- Desktop app source: `packages/app/src/` (SolidJS renderer, event handling in `context/server-session.ts`, prompt submission in `components/prompt-input/submit.ts`)
+- Generated SDK client: `packages/sdk/js/src/v2/` (endpoint definitions and response types)
+- Server protocol definitions: `packages/protocol/src/` and `packages/schema/src/`
+
+The iOS client uses the same v1 instance HTTP routes as Desktop (`/session/:id/prompt_async`, `/session/:id/message`, `/global/event`, `/agent`, `/project`, `/global/health`), not the v2 `/api/*` routes. SSE event types and `message.part.*` handling follow the Desktop `server-session.ts` event reducer.
+
 ## Requirements
 
 - macOS with Xcode installed.
@@ -78,7 +89,7 @@ setup.sh         Project bootstrap script
 
 ## Asset Attribution
 
-The iOS app icon assets under `OpenCode/Resources/AppIcons/` were copied from the OpenCode project assets at `/Users/kesuan/Documents/opencode/packages/desktop/icons/{prod,dev,beta}/ios`.
+The iOS app icon assets under `OpenCode/Resources/AppIcons/` were copied from the OpenCode project assets at `packages/desktop/icons/{prod,dev,beta}/ios` in the upstream repository.
 
 The upstream OpenCode repository includes an MIT license copyright notice for `opencode`. Keep the upstream license notice with redistributed copies of these assets, and re-check the upstream repository license before publishing if the source asset licensing changes.
 
